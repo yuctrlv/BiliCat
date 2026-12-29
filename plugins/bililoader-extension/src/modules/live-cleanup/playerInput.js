@@ -39,6 +39,9 @@ module.exports = function playerInput(enabled) {
     }
   `;
 
+  // 侧栏移入全屏层时胶囊已卸载，但原生全屏输入框仍和聊天栏重复。
+  const duplicate = document.createElement("style");
+  duplicate.textContent = ".fullscreen-danmaku-container { display: none !important; }";
   const listeners = [];
   function listen(target, type, handler, capture = false) {
     target.addEventListener(type, handler, capture);
@@ -82,7 +85,12 @@ module.exports = function playerInput(enabled) {
   listen(input, "blur", () => { composing = false; });
   listen(input, "keydown", event => {
     if (composing || event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape") input.blur();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      input.value = "";
+      input.blur();
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       if (!event.repeat) submit();
@@ -150,7 +158,15 @@ module.exports = function playerInput(enabled) {
     style.remove();
   }
   let watched;
-  const resize = win.ResizeObserver && new win.ResizeObserver(sync);
+  let frame;
+  function schedule() {
+    if (!win.requestAnimationFrame) return sync();
+    if (frame == null) frame = win.requestAnimationFrame(() => {
+      frame = null;
+      sync();
+    });
+  }
+  const resize = win.ResizeObserver && new win.ResizeObserver(schedule);
   function sync() {
     const right = document.querySelector("#live-player .live-web-player-controller .control-area .right-area");
     const { panel, field, send } = controls();
@@ -159,7 +175,11 @@ module.exports = function playerInput(enabled) {
       watched = panel;
       if (panel) resize?.observe(panel);
     }
-    if (!right || !field || !send || visible(panel)) return unmount();
+    const chatVisible = field && send && visible(panel);
+    if (chatVisible && (document.fullscreenElement || document.body.classList.contains("fullscreen-fix"))) {
+      if (!duplicate.isConnected) document.head.append(duplicate);
+    } else duplicate.remove();
+    if (!right || !field || !send || chatVisible) return unmount();
     input.placeholder = field.getAttribute("placeholder") || "发个弹幕呗~";
     const limit = field.getAttribute("maxlength");
     if (limit === null) input.removeAttribute("maxlength");
@@ -173,7 +193,7 @@ module.exports = function playerInput(enabled) {
   }
   // 忽略弹幕流、进度和时间等高频变化。
   const observer = new win.MutationObserver(records => {
-    if (slot.parentElement && !slot.isConnected) return sync();
+    if (slot.parentElement && !slot.isConnected) return schedule();
     if (records.some(({ target, type, addedNodes }) => {
       if (slot.contains(target) || target.closest?.("#chat-items, .danmaku-screen")) return false;
       if (target === document.body || target.contains(watched) || watched?.contains(target)) return true;
@@ -181,14 +201,16 @@ module.exports = function playerInput(enabled) {
       if (!watched?.isConnected) return true;
       return !slot.isConnected && Array.from(addedNodes).some(node =>
         node.matches?.(".right-area") || node.querySelector?.(".right-area"));
-    })) sync();
+    })) schedule();
   });
   observer.observe(document.body, { childList: true, subtree: true, attributes: true,
     attributeFilter: ["class", "style", "hidden", "maxlength", "placeholder", "data-bc-chat"] });
   listen(document, "fullscreenchange", sync);
-  listen(win, "resize", sync);
+  listen(win, "resize", schedule);
   win[key] = { sync, dispose() {
     observer.disconnect();
+    if (frame != null) win.cancelAnimationFrame(frame);
+    duplicate.remove();
     resize?.disconnect();
     for (const remove of listeners) remove();
     unmount();

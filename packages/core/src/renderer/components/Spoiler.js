@@ -29,24 +29,26 @@ export class Spoiler extends BaseComponent {
         let contentEl = null;
         let observer = null;
 
+        let frame;
+        const schedule = () => {
+          if (frame == null) frame = requestAnimationFrame(measure);
+        };
         const measure = () => {
+          frame = null;
           if (!contentEl || this._collapsedHeight <= 0) return;
-          const prev = contentEl.style.maxHeight;
-          const prevO = contentEl.style.overflow;
-          contentEl.style.maxHeight = 'none';
-          contentEl.style.overflow = 'visible';
+          // scrollHeight 包含 overflow 隐藏的部分，无需先展开再测量。
           needsSpoiler.value = contentEl.scrollHeight > this._collapsedHeight;
-          contentEl.style.maxHeight = prev;
-          contentEl.style.overflow = prevO;
         };
 
         const bindRef = (el) => {
           if (el === contentEl) return;
           if (observer) observer.disconnect();
           contentEl = el;
-          if (!el) return;
-          requestAnimationFrame(measure);
-          observer = new MutationObserver(() => requestAnimationFrame(measure));
+          if (frame != null) cancelAnimationFrame(frame);
+          frame = null;
+          if (!el || !this._collapsedHeight) return;
+          schedule();
+          observer = new MutationObserver(schedule);
           observer.observe(el, { childList: true, subtree: true });
         };
 

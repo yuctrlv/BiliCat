@@ -1,3 +1,4 @@
+import { oncePerFrame } from "./frame.js";
 import { artwork, nightIcons } from "./packs.js";
 import { accentColor } from "./appearance.js";
 
@@ -158,12 +159,14 @@ export function mountSidebar(ctx, open) {
     for (const key of Object.keys(labels)) sources[key] = iconSource(key, pack, custom?.[key]);
     sync();
   }
+  const schedule = oncePerFrame(ctx, sync);
   const observer = new MutationObserver(records => {
     for (const record of records) {
       if (record.type === "attributes" && record.target.tagName !== "LI") continue;
-      if (record.target.closest?.(scope)) return sync();
+      if (record.target.closest?.(scope)) return schedule();
+      if (record.type === "attributes" || record.target.closest?.(".app_settings")) continue;
       for (const node of [...record.addedNodes, ...record.removedNodes]) {
-        if (node.matches?.(scope) || node.querySelector?.(scope)) return sync();
+        if (node.matches?.(scope) || node.querySelector?.(scope)) return schedule();
       }
     }
   });

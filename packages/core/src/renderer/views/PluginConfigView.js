@@ -257,15 +257,25 @@ export class PluginConfigView {
       state.query = value;
       state.activeIndex = 0;
       this.settings_wrapper.parentElement.scrollTop = 0;
-      requestAnimationFrame(this._syncCatalogActive);
+      this._syncCatalogActive();
+    };
+    // 滚动只更新目录，避免重新创建所有插件控件。
+    const Catalog = ({ items }) => {
+      const links = items.map((item, index) => ({
+        label: item.name, active: index === state.activeIndex,
+        action: () => this._scrollToSection(index),
+      }));
+      return h("nav", { class: "bc-catalog", "aria-label": "设置目录" },
+        state.narrow ? [h(Menu, { label: "目录 · " + (items[state.activeIndex]?.name || "选择分组") + " ▾", items: links })]
+          : links.map(link => h("button", {
+            type: "button", class: link.active && "active", onClick: link.action,
+            "aria-current": link.active ? "location" : undefined,
+          }, link.label))
+      );
     };
     const Panel = {
       setup: () => () => {
         const items = this.filteredItems();
-        const links = items.map((item, index) => ({
-          label: item.name, active: index === state.activeIndex,
-          action: () => this._scrollToSection(index),
-        }));
         return h("div", { class: ["bc-layout", state.narrow && "bc-narrow"] }, [
           h("header", { class: "bc-brand" }, [
             catTV(36),
@@ -280,13 +290,7 @@ export class PluginConfigView {
               onKeydown: e => { if (e.key === "Escape") search(""); },
             }),
           ]),
-          items.length ? h("nav", { class: "bc-catalog", "aria-label": "设置目录" },
-            state.narrow ? [h(Menu, { label: "目录 · " + (items[state.activeIndex]?.name || "选择分组") + " ▾", items: links })]
-              : links.map(link => h("button", {
-                type: "button", class: link.active && "active", onClick: link.action,
-                "aria-current": link.active ? "location" : undefined,
-              }, link.label))
-          ) : null,
+          items.length ? h(Catalog, { items }) : null,
           items.length ? h("main", { class: "bc-sections" }, items.map((item, index) => {
             const props = { key: item.id, "data-bl-section-index": index };
             if (item.id === "bililoader-about" && !item.owner) return h("section", props, item.children);
@@ -306,18 +310,29 @@ export class PluginConfigView {
   initializeCatalog(original) {
     const scroller = original.parentElement;
     const state = this._catalogState;
-    let lockTimer;
+    let lockTimer, frame, reveal;
     const sync = () => {
+      if (frame != null || !state.visible || lockTimer || this.signal.aborted) return;
+      frame = requestAnimationFrame(measure);
+    };
+    const measure = () => {
+      frame = null;
       if (!state.visible || lockTimer || this.signal.aborted) return;
       const sections = this.settings_wrapper.querySelectorAll("[data-bl-section-index]");
       const top = scroller.getBoundingClientRect().top;
       const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8;
       let active = 0;
-      sections.forEach((el, i) => {
-        if (atEnd || el.getBoundingClientRect().top - top <= 80) active = i;
-      });
+      let end = sections.length;
+      while (active + 1 < end) {
+        const mid = (active + end) >> 1;
+        if (atEnd || sections[mid].getBoundingClientRect().top - top <= 80) active = mid;
+        else end = mid;
+      }
+      if (state.activeIndex === active) return;
       state.activeIndex = active;
-      requestAnimationFrame(() => {
+      reveal = requestAnimationFrame(() => {
+        reveal = null;
+        if (this.signal.aborted || !state.visible) return;
         const nav = this.settings_wrapper.querySelector(".bc-catalog");
         const button = nav?.querySelector("button.active");
         if (!state.narrow && button && (button.offsetTop < nav.scrollTop ||
@@ -331,14 +346,14 @@ export class PluginConfigView {
       if (!el) return;
       state.activeIndex = index;
       clearTimeout(lockTimer);
-      lockTimer = setTimeout(() => { lockTimer = null; }, 500);
+      lockTimer = setTimeout(() => { lockTimer = null; sync(); }, 500);
       const offset = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       scroller.scrollTo({ top: scroller.scrollTop + offset - (state.narrow ? 62 : 16), behavior: "smooth" });
     };
     const resize = () => {
       state.narrow = scroller.clientWidth < CATALOG_MIN_WIDTH;
       this.settings_wrapper.style.setProperty("--bc-nav-height", Math.max(100, scroller.clientHeight - 32) + "px");
-      requestAnimationFrame(sync);
+      sync();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(scroller);
@@ -346,11 +361,13 @@ export class PluginConfigView {
     scroller.addEventListener("scroll", sync, { passive: true });
     this._setCatalogVisible = visible => {
       state.visible = visible;
-      if (visible) requestAnimationFrame(sync);
+      if (visible) sync();
     };
     this._syncCatalogActive = sync;
     this.signal.addEventListener("abort", () => {
       clearTimeout(lockTimer);
+      if (frame != null) cancelAnimationFrame(frame);
+      if (reveal != null) cancelAnimationFrame(reveal);
       observer.disconnect();
       scroller.removeEventListener("scroll", sync);
     }, { once: true });
@@ -467,8 +484,8 @@ export class PluginConfigView {
     signal.addEventListener("abort", () => {
       const current = this.settings_items.indexOf(item);
       if (current >= 0) this.settings_items.splice(current, 1);
-      requestAnimationFrame(this._syncCatalogActive);
+      this._syncCatalogActive();
     }, { once: true });
-    if (this._catalogState.visible) requestAnimationFrame(this._syncCatalogActive);
+    if (this._catalogState.visible) this._syncCatalogActive();
   }
 }

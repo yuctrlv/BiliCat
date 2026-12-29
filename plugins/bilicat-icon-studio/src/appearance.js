@@ -10,6 +10,13 @@ export function accentColor(config) {
   return choice({ ...colors, custom: validColor(custom) ? custom : colors.pink }, config.get("ui-accent"), colors.pink);
 }
 
+// 即使自定义色接近白色，也为浅色卡片提供可读的同色系文字。
+export function accentInk(hex) {
+  const channels = hex.slice(1).match(/../g).map(value => parseInt(value, 16));
+  const scale = Math.min(1, 92 / Math.max(...channels));
+  return "rgb(" + channels.map(value => Math.round(value * scale)).join(", ") + ")";
+}
+
 export function mountAppearance(ctx) {
   // 设置视图就绪后才会调用此入口，切页时由页面作用域回收。
   const root = document.querySelector(".app_settings");
@@ -65,6 +72,7 @@ export function mountAppearance(ctx) {
   function update() {
     const accent = accentColor(config);
     root.style.setProperty("--bc-accent", accent);
+    root.style.setProperty("--bc-ink", accentInk(accent));
     root.style.setProperty("--bc-tint", accent + "1A");
     root.style.setProperty("--bc-card-radius", choice({ compact: "8px", medium: "12px", rounded: "16px" }, config.get("ui-radius"), "12px"));
     root.style.setProperty("--bc-row-pad", choice({ compact: "8px", comfortable: "12px", spacious: "16px" }, config.get("ui-density"), "12px"));
@@ -78,7 +86,7 @@ export function mountAppearance(ctx) {
   ctx.onDispose(() => {
     root.classList.remove("bc-native-beautified");
     style.remove();
-    for (const key of ["--bc-accent", "--bc-tint", "--bc-card-radius", "--bc-row-pad"]) root.style.removeProperty(key);
+    for (const key of ["--bc-accent", "--bc-ink", "--bc-tint", "--bc-card-radius", "--bc-row-pad"]) root.style.removeProperty(key);
   });
 }
 

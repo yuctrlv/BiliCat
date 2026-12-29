@@ -269,6 +269,8 @@ test("聊天栏可见时不重复显示，收起、全屏和恢复时跟随原�
   document.fullscreenElement.append(aside);
   await tick();
   assert.ok(!box());
+  assert.ok(nativeHidden(), "聊天栏可输入时不再重复显示原生全屏蓝框");
+  patchConfig(id, { "live-player-danmaku-input": false });
   assert.ok(!nativeHidden());
 });
 
@@ -302,8 +304,11 @@ test("跨源房间输入法选词不发送，回车同步原生 Vue 输入并点
   assert.equal(leaked, 0);
   let blurred = false;
   input.blur = () => { blurred = true; };
+  input.value = "未提交的草稿";
   fire(input, "keydown", { key: "Escape" });
   assert.ok(blurred);
+  assert.equal(input.value, "");
+  assert.equal(messages.length, 1);
 });
 
 test("原生拒发保留草稿，关开开关和停用插件移除播控框、监听与样式", async t => {

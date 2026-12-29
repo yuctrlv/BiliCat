@@ -29,7 +29,7 @@ const css = `
   }
   .bc-dm input { flex: 1; min-width: 80px; cursor: text; user-select: text; }
   .bc-dm-player button:is(:hover,[aria-pressed=true]), .bc-dm-player input:focus { border-color: var(--brand_pink,#ff6699); outline: none; }
-  .bc-dm button[aria-pressed=true] { background: color-mix(in srgb,var(--brand_pink,#ff6699) 24%,transparent); }
+  .bc-dm button[aria-pressed=true] { background: var(--bc-tint,rgba(255,102,153,.24)); }
   .bc-dm button:disabled { opacity: .5; cursor: default; }
   .bc-dm .bc-dm-tags { max-height: 90px; overflow: auto; }
   .bc-dm .bc-dm-switches button { flex: 1 1 44%; }

@@ -658,17 +658,18 @@ function sharedRules() {
   return [...style.sheet.cssRules].filter(rule => rule.selectorText);
 }
 
-test("仅设置壁纸使插件卡片与分组启用背景模糊，离开页面时还原", async t => {
+test("仅设置壁纸共享磨砂底色，滚动卡片无独立模糊，离开页面时还原", async t => {
   const ctx = await client(t, '<div class="app_settings"><div class="bl-plugin-card"></div><div class="bc-card"></div></div>',
     { ...require("../plugins/bilicat-icon-studio/defaults.json"), "bg-scope": "settings" });
   const rules = sharedRules();
-  const glass = el => rules.some(rule => rule.style["backdrop-filter"] && el.matches(rule.selectorText));
+  const glass = el => rules.some(rule => rule.style["background-color"] === "var(--bc-glass)" && el.matches(rule.selectorText));
   const sync = (await import("../plugins/bilicat-icon-studio/src/wallpaper.js")).mountWallpaper(ctx);
   const cards = [...document.querySelectorAll(".bl-plugin-card,.bc-card")];
   assert.ok(cards.every(el => !glass(el)));
   location.hash = "#/page/settings";
   sync();
   assert.ok(cards.every(glass));
+  assert.ok(cards.every(el => !rules.some(rule => rule.style["backdrop-filter"] && el.matches(rule.selectorText))));
   location.hash = "#/page/home";
   sync();
   assert.ok(cards.every(el => !glass(el)));
@@ -765,9 +766,12 @@ test("首页切换直播仍显示趴猫，按可见标签和窗口按钮重新�
   const style = document.documentElement.style;
   const cat = document.querySelector(".bc-search-kitten");
   assert.ok(cat);
-  location.hash = "#/page/home/live";
-  sync();
-  assert.ok(cat.isConnected);
+  for (const page of ["dynamic", "selected", "mine/history", "home/live"]) {
+    location.hash = "#/page/" + page;
+    sync();
+    assert.ok(cat.isConnected, page);
+    assert.equal(document.querySelectorAll(".bc-search-kitten").length, 1);
+  }
   assert.equal(style.getPropertyValue("--bc-search-inset"), "129px");
   assert.equal(style.getPropertyValue("--bc-search-room"), "549px");
   last.hidden = true;
@@ -875,4 +879,97 @@ test("成长路线在五个阈值切换称号，实时更新本阶进度，满�
   assert.match(panel().children[2].children, /4\.00 小时/);
   await ctx.config.set("clock", { total: 0 });
   assert.equal(panel().children[1].props.value, 0);
+});
+
+test("搜索失焦立即收起，重聚焦可重开，点击候选项不提前隐藏", async t => {
+  const ctx = await client(t, '<div class="app_header--wrapper"><div class="app_header--right"><div class="app_header--right-search"><input><div class="search-panel"></div></div></div></div>');
+  location.hash = "#/page/dynamic";
+  const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
+  mountLayout(ctx);
+  const input = document.querySelector("input"), host = input.parentNode;
+  const fire = (node, type) => node.dispatchEvent(new Event(type, { bubbles: true }));
+  fire(input, "focusout");
+  assert.ok(host.hasAttribute("data-bc-dismissed"));
+  fire(input, "focusin");
+  assert.ok(!host.hasAttribute("data-bc-dismissed"));
+  fire(document.querySelector(".search-panel"), "pointerdown");
+  fire(input, "focusout");
+  assert.ok(!host.hasAttribute("data-bc-dismissed"));
+  ctx.dispose();
+  fire(input, "focusout");
+  assert.ok(!host.hasAttribute("data-bc-dismissed"));
+});
+
+test("目录滚动同帧只测一次，定位末组并在离页时撤销回调", async t => {
+  const ctx = await client(t, '<div class="scroller"><div class="settings"></div><div class="cards"></div></div>');
+  const { PluginConfigView } = await import("../packages/core/src/renderer/views/PluginConfigView.js");
+  const callbacks = new Map();
+  let id = 0;
+  global.requestAnimationFrame = fn => { callbacks.set(++id, fn); return id; };
+  const original = global.cancelAnimationFrame;
+  global.cancelAnimationFrame = key => callbacks.delete(key);
+  t.after(() => { global.cancelAnimationFrame = original; });
+  const view = new PluginConfigView({}, ctx.signal);
+  const scroller = document.querySelector(".scroller");
+  Object.assign(scroller, { scrollTop: 900, clientHeight: 100, scrollHeight: 1000 });
+  scroller.getBoundingClientRect = () => ({ top: 0 });
+  view.settings_wrapper = document.querySelector(".cards");
+  view.settings_wrapper.innerHTML = Array.from({ length: 14 }, (_, i) => '<section data-bl-section-index="' + i + '"></section>').join("");
+  view.initializeCatalog(document.querySelector(".settings"));
+  view._setCatalogVisible(true);
+  for (let i = 0; i < 20; i++) scroller.dispatchEvent(new Event("scroll"));
+  assert.equal(callbacks.size, 1);
+  const run = callbacks.get(id);
+  callbacks.clear();
+  run();
+  assert.equal(view._catalogState.activeIndex, 13);
+  scroller.dispatchEvent(new Event("scroll"));
+  ctx.dispose();
+  scroller.dispatchEvent(new Event("scroll"));
+  assert.equal(callbacks.size, 0);
+});
+
+test("浅色设置使用高对比文字，纯白主题色也能在浅灰卡片上阅读", async t => {
+  const ctx = await client(t, '<div class="app_settings"><div class="bc-root"><div class="bc-growth"><span class="locked"></span></div></div></div>',
+    { "ui-accent": "custom", "ui-accent-custom": "#ffffff" });
+  const { mountAppearance } = await import("../plugins/bilicat-icon-studio/src/appearance.js");
+  mountAppearance(ctx);
+  const root = document.querySelector(".app_settings");
+  const rules = sharedRules();
+  const muted = () => rules.find(rule => rule.style["--bc-muted"] && document.querySelector(".bc-root").matches(rule.selectorText));
+  const channel = n => ((n / 255 + .055) / 1.055) ** 2.4;
+  const contrast = n => (channel(235) + .05) / (channel(n) + .05);
+  assert.ok(contrast(Math.max(...root.style.getPropertyValue("--bc-ink").match(/\d+/g))) >= 4.5);
+  const color = muted().style["--bc-muted"];
+  assert.ok(contrast(Math.max(...color.slice(1).match(/../g).map(x => parseInt(x, 16)))) >= 4.5);
+  document.documentElement.classList.add("bili_dark");
+  assert.equal(muted(), undefined);
+  ctx.dispose();
+  assert.ok(!root.style.getPropertyValue("--bc-ink"));
+});
+
+test("顶栏变化合并测量，联想列表变化不重排，停用时移除挂起任务", async t => {
+  const ctx = await client(t, '<div class="app_header--wrapper"><div class="app_header--right"><div class="app_header--right-search"><div class="search-panel"></div></div></div></div>');
+  const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
+  const pending = new Set();
+  const previous = global.cancelAnimationFrame;
+  global.requestAnimationFrame = fn => { pending.add(fn); return fn; };
+  global.cancelAnimationFrame = fn => pending.delete(fn);
+  t.after(() => { global.cancelAnimationFrame = previous; });
+  mountLayout(ctx);
+  await flush();
+  for (const run of pending) run();
+  pending.clear();
+  const panel = document.querySelector(".search-panel");
+  panel.append(document.createElement("span"));
+  await flush();
+  assert.equal(pending.size, 0);
+  const bar = document.querySelector(".app_header--wrapper");
+  bar.insertAdjacentHTML("beforeend", '<div class="header_slot"></div>');
+  await flush();
+  bar.querySelector(".header_slot").remove();
+  await flush();
+  assert.equal(pending.size, 1);
+  ctx.dispose();
+  assert.equal(pending.size, 0);
 });

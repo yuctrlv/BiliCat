@@ -194,7 +194,17 @@ export function mountContextMenu({ config, signal, onDispose }) {
     }
   }
 
-  const observer = new MutationObserver(updateMenus);
+  let frame;
+  const observer = new MutationObserver(records => {
+    if (frame != null || !records.some(record =>
+      record.target.closest?.(".more_dropdown--dropdown") ||
+      [...record.addedNodes].some(node => node.matches?.(".more_dropdown--dropdown") ||
+        node.querySelector?.(".more_dropdown--dropdown")))) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (!signal.aborted) updateMenus();
+    });
+  });
   const target = document.querySelector('.scroll-content>.app_home--video') || document.body;
   observer.observe(target, {
     childList: true,
@@ -204,6 +214,7 @@ export function mountContextMenu({ config, signal, onDispose }) {
   });
   onDispose(() => {
     observer.disconnect();
+    if (frame != null) cancelAnimationFrame(frame);
     style.remove();
     document.querySelectorAll('.bl-filter-host').forEach(el => el.classList.remove('bl-filter-host'));
     document.querySelectorAll(`.${MENU_CLASS}, .${BLOCKED_CLASS}`).forEach(el => el.remove());

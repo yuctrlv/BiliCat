@@ -1,3 +1,4 @@
+import { oncePerFrame } from "./frame.js";
 import { decorations } from "./decorations.js";
 import { quickLinks, navigate } from "./sidebar.js";
 import { artwork } from "./packs.js";
@@ -67,13 +68,16 @@ const styles = `
   ${header} .app_header--right-search .header_search--bg { display: none !important; }
   ${header} .app_header--right-search .header_search--input {
     position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; transform: none !important;
-    box-sizing: border-box; border-radius: 999px; transition: background .18s, border-color .18s !important;
+    box-sizing: border-box; border-radius: 999px; transition: background-color .08s, border-color .08s !important;
   }
   ${header} .header_search--input .header_search--ipt { padding: 6px 12px; line-height: 18px; }
   ${header} .header_search--input:focus-within { border-color: var(--brand_pink); }
   ${header} .app_header--right-search :is(.search-panel,.search-panel-popover) {
     left: -1px !important; right: auto !important; width: calc(100% + 2px) !important;
     top: calc(100% + 6px); box-sizing: border-box; -webkit-app-region: no-drag;
+  }
+  ${header} [data-bc-dismissed] :is(.search-panel,.search-panel-popover) {
+    visibility: hidden !important; pointer-events: none !important;
   }
   [data-bc-search="default"] { --bc-search-width: 300px; }
   html[data-bc-search]:not([data-bc-search="default"]) .app_header--right-search { margin-right: auto; }
@@ -221,9 +225,31 @@ export function mountLayout(ctx) {
     if (event.key === "Enter") brand.click();
   };
   let left = null, search, decor;
+  // 客户端 blur 延迟 200ms 才清状态。保留原生点击候选项和历史记录的机会。
+  let pressed, dismissed;
+  function pointer(event) {
+    pressed = event.target.closest?.(".search-panel,.search-panel-popover");
+  }
+  function release() { pressed = null; }
+  function focus(event) {
+    const host = event.target.closest?.(".app_header--right-search");
+    if (!host || !root.dataset.bcSearch) return;
+    if (event.type === "focusin") {
+      host.removeAttribute("data-bc-dismissed");
+    } else if (!host.contains(event.relatedTarget || null) && !(pressed && host.contains(pressed))) {
+      host.setAttribute("data-bc-dismissed", "");
+      dismissed = host;
+    }
+  }
+  const events = { pointerdown: pointer, pointerup: release, pointercancel: release, focusin: focus, focusout: focus };
+  for (const [type, fn] of Object.entries(events)) document.addEventListener(type, fn, true);
+  ctx.onDispose(() => {
+    for (const [type, fn] of Object.entries(events)) document.removeEventListener(type, fn, true);
+    dismissed?.removeAttribute("data-bc-dismissed");
+  });
   let observed = new Set();
   function measure() {
-    if (left) root.style.setProperty("--bc-tabs-left", left.getBoundingClientRect().right + 14 + "px");
+    const tabsLeft = left && left.getBoundingClientRect().right + 14 + "px";
     const bar = document.querySelector(".app_header--wrapper");
     const controls = bar?.querySelector(".app_header--right");
     const host = bar?.querySelector(".app_header--left");
@@ -240,6 +266,10 @@ export function mountLayout(ctx) {
     for (const node of observed) if (!next.has(node)) sizes.unobserve?.(node);
     for (const node of next) if (!observed.has(node)) sizes.observe(node);
     observed = next;
+    const row = visibleRect(controls);
+    const limit = visibleRect(buttons)?.left;
+    let edge = visibleRect(host)?.right ?? 0;
+    for (const tab of tabs) edge = Math.max(edge, visibleRect(tab)?.right ?? 0);
     if (side) {
       const bounds = visibleRect(side);
       // 列表容器可能撑满余下空间，以实际可见图标为准。
@@ -252,22 +282,19 @@ export function mountLayout(ctx) {
       if (bounds && top != null && bottom != null) {
         const center = rect => rect.bottom - rect.height / 2;
         const target = previous ? 2 * center(last) - center(previous) : top + 21;
-        picker.hidden = target - 21 < top || target + 21 > bottom;
         const origin = picker.offsetParent?.getBoundingClientRect() ?? bounds;
+        picker.hidden = target - 21 < top || target + 21 > bottom;
         picker.style.left = bounds.left + bounds.width / 2 - origin.left + "px";
         picker.style.top = target - origin.top + "px";
         if (picker.hidden) toggle(false);
       }
       positionMenu();
     }
-    const row = visibleRect(controls);
-    const limit = visibleRect(buttons)?.left;
+    if (tabsLeft) root.style.setProperty("--bc-tabs-left", tabsLeft);
     if (!root.dataset.bcSearch || !row || limit == null) {
       clearSearch();
       return;
     }
-    let edge = visibleRect(host)?.right ?? 0;
-    for (const tab of tabs) edge = Math.max(edge, visibleRect(tab)?.right ?? 0);
     const start = Math.max(row.left, edge + 16);
     const room = Math.max(0, limit - 12 - start);
     root.style.setProperty("--bc-search-inset", start - row.left + "px");
@@ -280,7 +307,8 @@ export function mountLayout(ctx) {
     root.style?.removeProperty("--bc-search-room");
     delete root.dataset.bcCompact;
   }
-  const sizes = new ResizeObserver(measure);
+  const schedule = oncePerFrame(ctx, sync);
+  const sizes = new ResizeObserver(schedule);
   function clearSize() {
     sizes.disconnect();
     clearSearch();
@@ -289,6 +317,14 @@ export function mountLayout(ctx) {
   function sync() {
     const bar = document.querySelector(".app_header--wrapper");
     const host = bar?.querySelector(".app_header--left");
+    // 只跟踪顶栏和侧栏的属性，视频进度、设置项和搜索联想的样式无需重算布局。
+    attributes.disconnect();
+    for (const node of document.querySelectorAll(".app_header--wrapper,.header_slot,.app_sidebar,.app_settings,.home_recommends")) {
+      attributes.observe(node, {
+        subtree: !node.matches(".app_settings,.home_recommends"),
+        attributeFilter: ["class", "style", "hidden", "data-bl-hidden"],
+      });
+    }
     const target = ctx.config.get("replace-header-logo") && host?.querySelector(".app_header--left-logo")
       && !host.querySelector(".app_header--left-logo-game") ? host : null;
     const changed = left !== target;
@@ -302,7 +338,6 @@ export function mountLayout(ctx) {
       left.append(brand);
     }
     const controls = bar?.querySelector(".app_header--right");
-    const homePage = /^#\/page\/home(?:[/?#]|$)/.test(location.hash);
     const settings = /^#\/page\/settings(?:[/?#]|$)/.test(location.hash)
       || document.querySelector(".app_settings")?.checkVisibility?.({ checkVisibilityCSS: true });
     if (settings) root.dataset.bcSettings = "";
@@ -322,7 +357,7 @@ export function mountLayout(ctx) {
       picker.remove();
       menu.remove();
     }
-    const active = homePage && !settings && input && (search || "default");
+    const active = !settings && input && (search || "default");
     decor?.sync(active ? input : null);
     const previous = root.dataset.bcSearch;
     if (active && previous !== active) root.dataset.bcSearch = active;
@@ -355,23 +390,28 @@ export function mountLayout(ctx) {
     sync();
   }
   const watched = ".app_header--wrapper, .header_slot, .app_settings, .home_recommends, .app_sidebar, .app_sidebar--pages-wrap, .app_sidebar--settings";
-  const observer = new MutationObserver(records => {
+  function changedLayout(records) {
     for (const record of records) {
+      if (record.target.closest?.(".app_header--right-search,.bc-layout-picker,.bc-header-quick-actions")) continue;
       if (record.target.closest?.(".app_header--wrapper, .header_slot") ||
           record.target.matches?.(".app_settings, .home_recommends") ||
-          record.target.closest?.(".app_sidebar--pages-wrap, .app_sidebar--settings")) return sync();
+          record.target.closest?.(".app_sidebar--pages-wrap, .app_sidebar--settings")) return schedule();
+      if (record.type === "attributes" || record.target.closest?.(".app_settings")) continue;
       for (const node of [...record.addedNodes, ...record.removedNodes]) {
-        if (node.matches?.(watched) || node.querySelector?.(watched)) return sync();
+        if (node.matches?.(watched) || node.querySelector?.(watched)) return schedule();
       }
     }
-  });
-  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["class", "style", "hidden", "data-bl-hidden"] });
-  window.addEventListener?.("resize", sync);
+  }
+  const attributes = new MutationObserver(changedLayout);
+  const observer = new MutationObserver(changedLayout);
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener?.("resize", schedule);
   ctx.onDispose(ctx.config.onChange(update));
   ctx.onDispose(() => {
     observer.disconnect();
+    attributes.disconnect();
     decor?.dispose();
-    window.removeEventListener?.("resize", sync);
+    window.removeEventListener?.("resize", schedule);
     clearSize();
     left?.classList.remove("bc-brand-enabled");
     Vue.render(null, brand);

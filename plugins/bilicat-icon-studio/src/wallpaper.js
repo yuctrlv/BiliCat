@@ -85,7 +85,7 @@ const globalStyles = `
   }
   #app :is(.app_header,.app_sidebar,.dynamic_card,.settings_catalog) {
     background-color: var(--bc-glass) !important;
-    backdrop-filter: blur(12px);
+    /* 使用同一张已模糊的壁纸，动态卡片不再逐张采样。 */
   }
 `;
 

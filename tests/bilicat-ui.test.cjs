@@ -473,6 +473,7 @@ function clientFixture(t) {
   const center = element("div");
   center.closest = s => s.includes(".app_header--wrapper") ? bar : null;
   center.querySelectorAll = () => center.children;
+  bar.matches = s => s.includes(".app_header--wrapper");
   bar.querySelector = s => s === ".app_header--left" ? left : s === ".app_header--center" ? center : right;
   left.querySelector = s => s === ".app_header--left-logo" ? native : null;
   const search = element("div");
@@ -480,7 +481,7 @@ function clientFixture(t) {
   global.document = Object.assign(new EventTarget(), {
     documentElement: root, head: element("head"), body: element("body"), createElement: element,
     querySelector: s => s === ".app_header--wrapper" ? bar : s.includes('[title="设置"]') ? settings : null,
-    querySelectorAll: () => [],
+    querySelectorAll: s => s.startsWith(".app_header--wrapper,") ? [bar] : [],
   });
   global.window = { BiliComponents: { ...components.default, applyClientStyles: () => () => {} } };
   global.location = { pathname: "/index.html", hash: "#/page/home", reload: t.mock.fn() };
@@ -490,11 +491,11 @@ function clientFixture(t) {
   const observers = new Set();
   global.MutationObserver = class {
     constructor(callback) { this.callback = callback; }
-    observe(target, options) { if (target === document.body) observers.add(this); this.options = options; }
+    observe(target, options) { if (target === document.body || target === bar) observers.add(this); this.options = options; }
     disconnect() { observers.delete(this); }
   };
   function mutate(target, attribute) {
-    for (const observer of observers) {
+    for (const observer of [...observers]) {
       if (attribute && !observer.options.attributeFilter?.includes(attribute)) continue;
       observer.callback([{ target, type: attribute ? "attributes" : "childList", addedNodes: [], removedNodes: [] }]);
     }
@@ -641,13 +642,13 @@ test("居中搜索预留窗口按钮，窄屏隐藏快捷组，宽幅和原版�
 });
 
 for (const mode of ["centered", "wide"]) {
-  test(`${mode} 搜索离开首页释放标签空间，返回推荐页恢复居中`, async t => {
+  test(`${mode} 搜索在各页延续，设置页释放标签空间`, async t => {
     const studio = await import("../plugins/bilicat-icon-studio/src/renderer.js");
     const { ctx, change, root, right, divider, left, dispose } = clientFixture(t);
     change("header-search-style", mode);
     studio.onReady(ctx);
     assert.equal(root.dataset.bcSearch, mode);
-    for (const path of ["settings", "mine/favorite", "home-other"]) {
+    for (const path of ["settings"]) {
       location.hash = "#/page/" + path;
       studio.onPageLoaded(location.hash);
       assert.equal(root.dataset.bcSearch, undefined);
@@ -657,6 +658,9 @@ for (const mode of ["centered", "wide"]) {
       assert.deepEqual(right.children, [divider]);
       assert.equal(left.children[1].className, "bc-header-brand");
     }
+    location.hash = "#/page/mine/favorite";
+    studio.onPageLoaded(location.hash);
+    assert.equal(root.dataset.bcSearch, mode);
     location.hash = "#/page/home/recommends?from=sidebar";
     studio.onPageLoaded(location.hash);
     assert.equal(root.dataset.bcSearch, mode);
@@ -667,6 +671,9 @@ for (const mode of ["centered", "wide"]) {
 }
 
 test("首页中央动态增删导航时保持搜索布局和快捷栏", async t => {
+  const previous = global.requestAnimationFrame;
+  global.requestAnimationFrame = fn => fn();
+  t.after(() => { global.requestAnimationFrame = previous; });
   const studio = await import("../plugins/bilicat-icon-studio/src/renderer.js");
   const { ctx, root, center, mutate, right, divider, dispose } = clientFixture(t);
   studio.onReady(ctx);

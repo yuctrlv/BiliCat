@@ -3,7 +3,8 @@ function mountShortcut(ctx, open) {
   if (!page) return;
   const link = document.createElement("button");
   link.type = "button";
-  link.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:12px;padding:8px 13px;border:0;border-radius:12px;background:var(--bc-tint,var(--brand_pink_thin));color:var(--bc-accent,var(--brand_pink));font-weight:600;cursor:pointer";
+  link.className = "bc-keys-link";
+  link.style.cssText = "display:flex;align-items:center;gap:7px;margin-top:12px;padding:8px 13px;border:0;border-radius:12px;background:var(--bc-tint,var(--brand_pink_thin));font-weight:600;cursor:pointer";
   link.onmouseenter = () => { link.style.boxShadow = "inset 0 0 0 1px currentColor"; };
   link.onmouseleave = () => { link.style.boxShadow = ""; };
   link.innerHTML = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -17,7 +18,9 @@ function mountShortcut(ctx, open) {
     const card = page.querySelector(".settings_content--item.hotkey-item");
     if (card && link.parentNode !== card) card.append(link);
   }
-  const observer = new MutationObserver(attach);
+  const observer = new MutationObserver((records = []) => {
+    if (!link.isConnected || !records.length || records.some(record => record.target === page)) attach();
+  });
   observer.observe(page, { childList: true, subtree: true });
   attach();
   ctx.onDispose(() => {

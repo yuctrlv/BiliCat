@@ -81,7 +81,7 @@ export function mountFontShortcut(view, ctx) {
       || page.querySelector(".settings_content--item.login-item");
     if (host && link.parentNode !== host) host.append(link);
   }
-  const observer = new MutationObserver(attach);
+  const observer = new MutationObserver(() => { if (!link.isConnected) attach(); });
   observer.observe(page, { childList: true, subtree: true });
   attach();
   ctx.onDispose(() => { observer.disconnect(); link.remove(); });

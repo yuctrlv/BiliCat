@@ -872,7 +872,7 @@
     .bl-plugin-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .bl-plugin-card { display: flex; flex-direction: column; padding: calc(var(--bc-row-pad, 12px) + 4px); gap: 8px; }
-/* 磨砂卡片会形成独立层叠上下文，展开菜单时让整张卡片高于相邻卡片。 */
+/* 展开菜单时让整张卡片高于相邻卡片。 */
 :is(.bl-plugin-card,.bc-card):has(.bc-options) { position: relative; z-index: 1; }
 .bl-plugin-card:hover { border-color: var(--bc-accent); }
 .bc-avatar {
@@ -973,6 +973,7 @@
 .bc-input { min-width: 0; max-width: 100%; outline: none; user-select: text; }
 .bc-input[type=color] { width: 44px; padding: 3px; cursor: pointer; }
 .bc-input::-webkit-color-swatch { border: 0; border-radius: 6px; }
+.bc-keys-link { color: var(--bc-accent,var(--brand_pink)); }
 .bc-font-link { display: block; margin-top: 12px; color: var(--bc-accent,var(--brand_pink)); background: var(--bc-tint,var(--brand_pink_thin)); }
 .bc-font-controls label { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; }
 .bc-font-controls input { flex: 1; }
@@ -980,7 +981,7 @@
 body:has(> .bc-wallpaper) .app_settings :is(.settings_content--item,.bc-card,.bl-plugin-card,.bc-hero,.bc-catalog),
 body:has(> .bc-wallpaper) :is(.bc-scope.bc-dialog,.bc-options,.bc-layout-menu) {
     background-color: var(--bc-glass) !important;
-    backdrop-filter: blur(16px) saturate(125%);
+    /* 固定壁纸层已模糊，滚动卡片只合成半透明底色。 */
     border-radius: var(--bc-card-radius, 12px);
 }
 body:has(> .bc-wallpaper) :is(.bc-scope.bc-dialog,.bc-options,.bc-layout-menu) {
@@ -988,8 +989,7 @@ body:has(> .bc-wallpaper) :is(.bc-scope.bc-dialog,.bc-options,.bc-layout-menu) {
 }
 
 .bc-disclosure {
-    background: color-mix(in srgb, var(--bc-soft) 70%, transparent);
-    backdrop-filter: blur(12px);
+    background: var(--bc-soft);
     border: 1px solid var(--bc-line);
     border-radius: 12px;
     font-size: 14px;
@@ -1059,3 +1059,21 @@ body:has(> .bc-wallpaper) :is(.bc-scope.bc-dialog,.bc-options,.bc-layout-menu) {
 .bc-growth .current { background: var(--bc-tint); box-shadow: inset 0 0 0 1px var(--bc-accent); font-weight: 600; }
 .bc-growth .unlocked { color: var(--bc-accent); }
 .bc-growth .locked { color: var(--bc-muted); }
+
+/* 浅色主题中保留装饰色，正文和小字号控件单独提高对比度。 */
+html:not(.bili_dark) :is(.bc-root,.bc-scope) {
+    --bc-secondary: #484d56;
+    --bc-muted: #565b65;
+    --bc-link: #00618a;
+}
+html:not(.bili_dark) :is(.bc-root,.bc-scope,.app_settings) :is(
+    .bc-catalog button.active,.bc-catalog button:hover,.bc-stats button[aria-pressed=true],.bc-disclosure[open] > summary,
+    .bc-disclosure > summary:hover,.bc-growth .unlocked,.bc-key-editor h4,.bc-font-link,.bc-keys-link,.bc-trigger
+) { color: var(--bc-ink, #903052); }
+html:not(.bili_dark) .bl-plugin-card .bl-plugin-desc { color: var(--bc-secondary) !important; }
+html:not(.bili_dark) .bc-growth progress::-webkit-progress-bar { background: #d7dbe2; }
+html:not(.bili_dark) .bc-growth progress::-webkit-progress-value { background: var(--bc-ink, #903052); }
+html:not(.bili_dark) :is(.bc-dm-settings,.bc-icon-editor) .bc-save {
+    background: var(--bc-ink, #903052);
+    color: white;
+}

@@ -80,7 +80,24 @@ ipcMain.handle("BiliLoader.patchPluginConfig", (event, id, changes) => {
   return patchConfig(id, changes);
 });
 
+const { diagnostics } = require("./diagnostics.js");
+
 const management = {
+  async exportDiagnostics(save) {
+    const text = diagnostics(BiliLoader.versions, electron.app.getVersion(), listPlugins());
+    if (!save) return text;
+    const { canceled, filePath } = await electron.dialog.showSaveDialog({
+      title: "导出脱敏诊断日志", defaultPath: "BiliCat-diagnostics.txt",
+      filters: [{ name: "文本文件", extensions: ["txt"] }],
+    });
+    if (canceled || !filePath) return false;
+    try {
+      await require("node:fs/promises").writeFile(filePath, text, "utf8");
+      return true;
+    } catch {
+      throw new Error("无法保存诊断日志");
+    }
+  },
   readConfig: () => readConfig("", true),
   patchConfig: changes => patchConfig("", changes),
   openExternal: url => electron.shell.openExternal(validateExternalUrl(url)),

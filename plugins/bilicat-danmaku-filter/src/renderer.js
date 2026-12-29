@@ -2,8 +2,10 @@ import { save, words, videoKey } from "./rules.js";
 import { mountPlayer } from "./player.js";
 
 const options = {
-  deduplicate: "相似合并 · 15 秒", repeater: "隐藏单条复读",
-  bait: "拦截钓鱼跟风", quickBlock: "右键屏蔽此句",
+  deduplicate: ["相似合并 · 15 秒", "15 秒内相似的弹幕只显示一条，并标出次数。"],
+  repeater: ["隐藏单条复读", "隐藏一条里反复刷同一句话的弹幕。"],
+  bait: ["拦截钓鱼跟风", "过滤诱导大家跟着刷屏的弹幕。"],
+  quickBlock: ["右键屏蔽此句", "右键点击弹幕，就能把这句话加入屏蔽列表。"],
 };
 const css = `
   [data-bc-muted] { visibility: hidden !important; opacity: 0 !important; }
@@ -21,12 +23,12 @@ const css = `
   .bc-dm-player input::placeholder { color: #fff9; }
   .bc-dm > div:first-child { max-height: 110px; overflow: auto; }
   .bc-dm strong { margin-right: auto; }
-  .bc-dm :is(button,input), .bc-dm-quick {
+  .bc-dm-player :is(button,input), .bc-dm-quick {
     appearance: none; cursor: pointer; background: var(--bc-soft,#ffffff18); border: 1px solid var(--bc-line,#ffffff20);
     color: inherit; padding: 4px 9px; border-radius: 12px; font: inherit; max-width: 100%; min-height: 26px; overflow-wrap: anywhere;
   }
   .bc-dm input { flex: 1; min-width: 80px; cursor: text; user-select: text; }
-  .bc-dm button:is(:hover,[aria-pressed=true]), .bc-dm input:focus { border-color: var(--brand_pink,#ff6699); outline: none; }
+  .bc-dm-player button:is(:hover,[aria-pressed=true]), .bc-dm-player input:focus { border-color: var(--brand_pink,#ff6699); outline: none; }
   .bc-dm button[aria-pressed=true] { background: color-mix(in srgb,var(--brand_pink,#ff6699) 24%,transparent); }
   .bc-dm button:disabled { opacity: .5; cursor: default; }
   .bc-dm .bc-dm-tags { max-height: 90px; overflow: auto; }
@@ -54,7 +56,13 @@ export function editor(ctx, player) {
   tags.className = "bc-dm-tags";
   switches.className = "bc-dm-switches";
   message.setAttribute("role", "status");
-  node.append(head, field, tags, tools, switches, message);
+  if (player) node.append(head, field, tags, tools, switches, message);
+  else {
+    node.classList.add("bc-dm-settings");
+    const hint = element("small", "在播放器添加本视频规则后，可按视频管理。导入和导出只影响当前列表。正则支持一个量词，不支持分组和引用。");
+    hint.className = "bc-muted";
+    node.append(head, field, tags, message, hint);
+  }
   let id = "", local = player, busy = false;
   const list = () => local ? config.get("videoWords")[id] || [] : config.get("globalWords");
   const report = text => { message.textContent = text; };
@@ -90,6 +98,7 @@ export function editor(ctx, player) {
     if (input.value.trim() === value) input.value = "";
   }
   const submit = button("添加", add);
+  if (!player) submit.classList.add("bc-save");
   field.append(input, submit);
   for (const type of ["click","keydown","keyup","keypress","pointerdown"]) node.addEventListener(type, e => e.stopPropagation());
   input.onkeydown = e => {
@@ -98,17 +107,36 @@ export function editor(ctx, player) {
   function render() {
     const videos = Object.keys(config.get("videoWords"));
     if (!player && local && !videos.includes(id)) local = false;
-    head.replaceChildren(element("strong", "BiliCat 弹幕屏蔽"));
+    head.replaceChildren();
     if (player) {
+      head.append(element("strong", "BiliCat 弹幕屏蔽"));
       const tab = button("本视频", () => select(id), local);
       tab.disabled = !id;
-      head.append(tab);
+      head.append(tab, button("全局", () => select(""), !local));
     } else {
-      for (const key of videos) head.append(button(key, () => select(key), local && id === key));
+      const scope = element("select");
+      scope.className = "bc-input";
+      scope.setAttribute("aria-label", "规则范围");
+      for (const key of ["", ...videos]) {
+        const option = element("option", key ? "按视频 · " + key : "全局");
+        option.value = key;
+        option.selected = key === (local ? id : "");
+        scope.append(option);
+      }
+      if (!videos.length) {
+        const empty = element("option", "按视频 · 暂无规则");
+        empty.disabled = true;
+        scope.append(empty);
+      }
+      scope.onchange = event => select(event.target.value);
+      head.append(scope, tools);
     }
-    head.append(button("全局", () => select(""), !local));
     input.disabled = submit.disabled = local && !id;
-    tags.replaceChildren(...list().map(word => button(word + " ×", () => write(list().filter(w => w !== word)))));
+    tags.replaceChildren(...list().map(word => {
+      const tag = button(word + " ×", () => write(list().filter(w => w !== word)));
+      tag.setAttribute("aria-label", "移除屏蔽词 " + word);
+      return tag;
+    }));
     tools.replaceChildren();
     if (local && id) tools.append(button("清空本视频", () => write([])));
     tools.append(button("导入", () => {
@@ -126,7 +154,7 @@ export function editor(ctx, player) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }));
-    switches.replaceChildren(...Object.entries(options).map(([key, label]) => {
+    if (player) switches.replaceChildren(...Object.entries(options).map(([key, [label]]) => {
       const enabled = config.get(key);
       return button((enabled ? "✓ " : "") + label, () => config.set(key, !enabled), enabled);
     }));
@@ -161,7 +189,8 @@ export function onSettingsPageLoaded(view, ctx) {
     description: "关键词 正则 合并 复读 钓鱼 本视频 全局",
     children: [
       Vue.h("div", { onVnodeMounted: vnode => vnode.el.append(panel.node) }),
-      Vue.h("p", { class: "bc-muted" }, "在播放器添加本视频规则后，可按视频号管理。导入和导出仅针对所选列表。正则支持一个量词，不支持分组和引用。"),
+      ...Object.entries(options).map(([key, [label, description]]) =>
+        view.bind(ctx.config, key, window.BiliComponents.Checkbox, { label, description })),
     ],
   });
 }

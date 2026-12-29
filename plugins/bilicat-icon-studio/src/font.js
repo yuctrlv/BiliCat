@@ -26,10 +26,8 @@ export function mountFont(ctx) {
 
 export function fontControls(ctx, button, report) {
   const { h, ref } = Vue;
-  const family = ref(ctx.config.get("font-name"));
   const uploaded = ref(!!ctx.config.get("font-file"));
   ctx.onDispose(ctx.config.onChange((key, value) => {
-    if (key === "font-name") family.value = value;
     if (key === "font-file") uploaded.value = !!value;
   }));
   async function upload(file) {
@@ -51,16 +49,10 @@ export function fontControls(ctx, button, report) {
     } catch (error) { report(error.message); }
   }
   return h(() => h("div", { class: "bc-actions bc-font-controls" }, [
-    h("label", null, ["全局字体 ", h("input", {
-      class: "bc-input", value: family.value, placeholder: uploaded.value ? "正在使用上传的字体" : "系统字体名，如 微软雅黑",
-      maxlength: 100, onInput: e => { family.value = e.target.value; },
-    })]),
-    button("应用系统字体", () => {
-      if (!family.value.trim()) throw new Error("请先输入系统字体名称");
-      return ctx.ipc.invoke("setFont", family.value.trim());
-    }),
+    h("span", null, "全局字体"),
     button("选择字体文件", () => window.BiliComponents.IconTools.chooseFile(".ttf,.otf,.woff2", upload, report)),
-    button("恢复默认字体", async () => { await ctx.ipc.invoke("setFont", ""); family.value = ""; }),
+    button("恢复默认字体", () => ctx.ipc.invoke("setFont", "")),
+    uploaded.value ? h("span", null, "正在使用上传的字体") : null,
   ]));
 }
 
@@ -70,13 +62,13 @@ export function mountFontShortcut(view, ctx) {
   const link = document.createElement("button");
   link.className = "bc-btn bc-font-link";
   link.type = "button";
-  link.textContent = "自定义系统 / 本地字体（BiliCat）→";
+  link.textContent = "自定义全局字体（BiliCat）→";
   link.onclick = event => {
     event.stopPropagation();
     view.openSection();
     requestAnimationFrame(() => {
       if (ctx.signal.aborted) return;
-      const field = page.querySelector(".bc-font-controls input");
+      const field = page.querySelector(".bc-font-controls button");
       field?.scrollIntoView({ behavior: "smooth", block: "center" });
       field?.focus({ preventScroll: true });
     });

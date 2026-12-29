@@ -1,7 +1,22 @@
-export function title(total = 0) {
-  const hours = total / 3600000;
-  return hours >= 100 ? "哔哩猫守护神" : hours >= 30 ? "资深吸猫师" :
-    hours >= 10 ? "熬夜刷番大橘" : hours >= 2 ? "沙发干饭猫" : "小奶猫";
+export const stages = [
+  [0, "小奶猫"], [2, "沙发干饭猫"], [10, "熬夜刷番大橘"], [30, "资深吸猫师"], [100, "哔哩猫守护神"],
+];
+
+export function growth(total = 0) {
+  const hours = Math.max(0, Number(total) || 0) / 3600000;
+  const current = stages.findLastIndex(([start]) => hours >= start);
+  const start = stages[current][0];
+  const next = stages[current + 1];
+  return {
+    current,
+    progress: next ? (hours - start) / (next[0] - start) : 1,
+    message: next ? "再陪伴 " + (Math.ceil((next[0] - hours) * 100) / 100).toFixed(2)
+      + " 小时升级为「" + next[1] + "」" : "已达最高称号「" + stages[current][1] + "」",
+  };
+}
+
+export function title(total) {
+  return stages[growth(total).current][1];
 }
 
 export function summary(clock = {}, now = new Date()) {

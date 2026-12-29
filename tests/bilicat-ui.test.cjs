@@ -514,8 +514,8 @@ test("快捷入口随扩展加载合并到隐藏按钮下方，退出后回退�
   ctx.config.set = t.mock.fn(change);
   studio.onSettingsPageLoaded(view.forPlugin(icons.signal, "bilicat-icon-studio"), ctx);
   const sections = view.filteredItems();
-  assert.deepEqual(sections.map(item => item.name), ["界面美化", "主页与顶栏", "图标与品牌", "壁纸与开屏", "侧边栏"]);
-  for (const [query, name] of [["home-layout", "主页与顶栏"], ["brand-logo-preset", "图标与品牌"],
+  assert.deepEqual(sections.map(item => item.name), ["界面美化", "壁纸与开屏", "主页与顶栏", "图标与品牌", "侧边栏"]);
+  for (const [query, name] of [["home-layout", "主页与顶栏"], ["sidebar-icon-pack", "图标与品牌"],
     ["bg-scope", "壁纸与开屏"], ["splash-mode", "壁纸与开屏"]]) {
     view._catalogState.query = query;
     assert.deepEqual(view.filteredItems().map(item => item.name), [name]);
@@ -547,7 +547,7 @@ test("快捷入口随扩展加载合并到隐藏按钮下方，退出后回退�
   view._catalogState.query = "";
   extension.abort();
   assert.deepEqual(sidebar(), [links, shortcut]);
-  await renderSetting(shortcut).children[1].props.onClick();
+  await renderSetting(shortcut.children[0]).children[1].props.onClick();
   assert.deepEqual(ctx.config.set.mock.calls[0].arguments, ["sidebar-shortcut", false]);
   const reloaded = new AbortController();
   const restored = loadSidebar(reloaded.signal);
@@ -585,7 +585,7 @@ test("播放器窗口同步全局强调色，关闭、恢复樱花粉和停用�
   assert.equal(vars.size, 0);
 });
 
-test("猫猫品牌使用 34px 预设或自定义图，首页跳转与关闭均保留原节点", async t => {
+test("猫猫品牌兼容旧自定义配置并固定默认猫耳电视，首页跳转与关闭均保留原节点", async t => {
   const studio = await import("../plugins/bilicat-icon-studio/src/renderer.js");
   const { ctx, left, native, routes, change, dispose } = clientFixture(t);
   studio.onReady(ctx);
@@ -596,7 +596,7 @@ test("猫猫品牌使用 34px 预设或自定义图，首页跳转与关闭均�
   assert.equal(brand.vnode.type()[1], "BiliCat");
   change("brand-logo-custom", svg);
   change("brand-logo-preset", "custom");
-  assert.equal(brand.vnode.type()[0].props.src, svg);
+  assert.equal(brand.vnode.type()[0].props.src, undefined);
   brand.onclick();
   assert.deepEqual(routes, ["/page/home"]);
   change("replace-header-logo", false);
@@ -670,17 +670,21 @@ test("首页中央动态增删导航时保持搜索布局和快捷栏", async t 
   const studio = await import("../plugins/bilicat-icon-studio/src/renderer.js");
   const { ctx, root, center, mutate, right, divider, dispose } = clientFixture(t);
   studio.onReady(ctx);
+  right.getBoundingClientRect = () => ({ left: 200, width: 800, height: 48 });
+  divider.getBoundingClientRect = () => ({ left: 900, width: 100, height: 32 });
   for (const className of ["vui_tabs", "navigation"]) {
     const nav = document.createElement("div");
     nav.className = className;
-    nav.getBoundingClientRect = () => ({ width: 190, height: 32 });
+    nav.getBoundingClientRect = () => ({ right: 390, width: 190, height: 32 });
     nav.checkVisibility = () => !nav.hidden;
     center.append(nav);
     mutate(center);
+    assert.equal(root.style.props.get("--bc-search-room"), "482px");
     assert.equal(root.dataset.bcSearch, "centered");
     assert.equal(right.children.at(-1), divider);
     nav.hidden = true;
     mutate(center, "hidden");
+    assert.equal(root.style.props.get("--bc-search-room"), "688px");
     assert.equal(root.dataset.bcSearch, "centered");
     nav.hidden = false;
     mutate(center, "class");
@@ -777,7 +781,7 @@ test("老板键卡片延迟挂载和重建时只有一个入口，点击清空�
   card.children[0].onclick({ stopPropagation() {} });
   assert.equal(view._catalogState.query, "");
   assert.equal(tab.click.mock.callCount(), 1);
-  assert.equal(scroll.mock.calls[0].arguments[0], 1);
+  assert.equal(view.sections()[scroll.mock.calls[0].arguments[0]].owner, "bilicat-shortcuts");
   assert.equal(show.mock.callCount(), 1);
   scope.abort();
   dispose();
@@ -892,4 +896,17 @@ test("关闭后迟到的自定义壁纸不会重新挂载，重新启用后加�
   await pending.promise;
   assert.match(document.body.children[0].style.props.get("--bc-art"), /base64,YWJj/);
   dispose();
+});
+
+test("高频分组优先，工具、第三方、框架和诊断依次排在后面", () => {
+  const view = new PluginConfigView({}, new AbortController().signal);
+  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-shortcuts",
+    "bilicat-icon-studio", "bc-wallpaper", "bc-home-header", "bc-branding", "bl-sidebar-item",
+    "bilicat-fun", "bl-general-item", "download-enhance", "third", "bililoader", "bililoader-about"];
+  for (const id of ids.toReversed()) {
+    const owner = id.startsWith("bl-") ? "bililoader-extension" : id.startsWith("bc-") ? "bilicat-icon-studio"
+      : id.startsWith("bililoader") ? undefined : id;
+    view.createSettingsItem({ id, children: [], order: id === "third" ? -100 : 0 }, view.signal, owner);
+  }
+  assert.deepEqual(view.sections().map(item => item.id), ids);
 });

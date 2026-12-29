@@ -2,7 +2,7 @@ import { mountFontShortcut, mountFont, fontControls } from "./font.js";
 import { mountWallpaper, scopes, presets, opacity, blurLabels, uploadWallpaper } from "./wallpaper.js";
 import { mountLayout, searchStyles, homeLayouts } from "./layout.js";
 import { quickLinks, labels, iconSource, mountSidebar } from "./sidebar.js";
-import { packs, brands, exportTheme, importTheme } from "./theme.js";
+import { packs, exportTheme, importTheme } from "./theme.js";
 import { mountGlobalAccent, mountAppearance, radii, densities, accents, validColor } from "./appearance.js";
 
 const report = content => window.BiliComponents.Toast.show({ content });
@@ -31,10 +31,9 @@ export function onReady(ctx) {
     if (requested) activateTab();
   }, { signal: ctx.signal });
   const { IconTools } = window.BiliComponents;
-  const brand = () => IconTools.setBrand(ctx.config.get("brand-logo-preset"), ctx.config.get("brand-logo-custom"));
-  ctx.onDispose(ctx.config.onChange(key => { if (key.startsWith("brand-logo-")) brand(); }));
-  ctx.onDispose(() => { requested = false; IconTools.setBrand(); });
-  brand();
+  // 旧主题中的品牌字段仍可读写，展示统一使用默认猫耳电视。
+  IconTools.setBrand();
+  ctx.onDispose(() => { requested = false; });
   syncLayout = mountLayout(ctx);
   syncWallpaper = mountWallpaper(ctx);
   ctx.onDispose(() => { syncSidebar = syncLayout = syncWallpaper = null; });
@@ -118,8 +117,6 @@ export function onSettingsPageLoaded(view, ctx) {
     id: "bilicat-icon-studio", name: "界面美化",
     children: [
       view.bind(config, "beautify-native-settings", Checkbox, { label: "统一美化 B 站原生设置页" }),
-      dropdown("ui-radius", "卡片圆角", radii),
-      dropdown("ui-density", "界面间距", densities),
       dropdown("ui-accent", "强调色", accents),
       view.bind(config, "ui-accent-global", Checkbox, { label: "强调色应用到整个客户端" }),
       Vue.h(() => Vue.h("label", { class: "bc-row" }, [
@@ -139,6 +136,10 @@ export function onSettingsPageLoaded(view, ctx) {
           },
         }),
       ])),
+      { disclosure: "更多微调选项", children: [
+        dropdown("ui-radius", "界面圆角", radii),
+        dropdown("ui-density", "界面间距", densities),
+      ] },
     ],
   });
   view.createSettingsItem({
@@ -155,15 +156,10 @@ export function onSettingsPageLoaded(view, ctx) {
     id: "bc-branding", name: "图标与品牌",
     children: [
       dropdown("sidebar-icon-pack", "侧边栏图标风格包", packs),
-      dropdown("brand-logo-preset", "BiliCat 品牌 Logo 样式", brands),
       Vue.h("div", { class: "bc-icon-editor" }, [
-        row([
-          button("上传品牌 Logo", () => IconTools.uploadIcon(url => config.patch({
-            "brand-logo-custom": url, "brand-logo-preset": "custom",
-          }), report)),
-          button("恢复默认", () => config.patch({ "brand-logo-custom": "", "brand-logo-preset": "default" })),
-          button("自定义侧边栏图标", () => editSidebar(ctx), true),
-        ]),
+        button("自定义侧边栏图标", () => editSidebar(ctx), true),
+      ]),
+      { disclosure: "主题包分享与备份", children: [
         Vue.h("p", { class: "bc-muted" }, "主题包包含外观与壁纸设置，本地壁纸图片不随包分享。导入旧版主题包时，未包含的选项保持不变。"),
         row([
           button("导出主题包 (.json)", () => downloadTheme(config)),
@@ -176,7 +172,7 @@ export function onSettingsPageLoaded(view, ctx) {
             }
           }, report)),
         ]),
-      ]),
+      ] },
     ],
   });
   view.createSettingsItem({
@@ -207,7 +203,9 @@ export function onSettingsPageLoaded(view, ctx) {
         label: "新增侧边栏快捷按钮（勾选显示）",
         options: Object.entries(quickLinks).map(([value, label]) => ({ value, label })),
       }),
-      view.bind(config, "sidebar-shortcut", Checkbox, { label: "显示 BiliCat 快捷入口" }),
+      { disclosure: "高级入口选项", children: [
+        view.bind(config, "sidebar-shortcut", Checkbox, { label: "显示 BiliCat 侧边栏快捷入口" }),
+      ] },
     ],
   });
 }

@@ -17,6 +17,7 @@ async function client(t, body, settings = {}, stores = {}) {
   const provides = { [Symbol()]: { _s: new Map(Object.entries(stores)) } };
   const app = { __vue_app__: { _context: { provides }, component: name => name } };
   const globals = {
+    requestAnimationFrame: fn => fn(),
     app, document: dom.document, window: { app }, Event: dom.window.Event,
     MutationObserver: dom.window.MutationObserver, ResizeObserver: class { disconnect() {} observe() {} },
     CSSStyleSheet: class { replaceSync(css) { this.css = css; } },
@@ -85,21 +86,48 @@ test("三个设置标签获得同尺寸图标，原生标签重建后没有重�
   assert.equal(header.querySelector("[data-bc-settings-tab]"), header.children[1]);
 });
 
-test("首页顶栏选择七种布局并同步设置，设置页隐藏搜索且离开即恢复", async t => {
-  const ctx = await client(t, '<div class="app_header--wrapper"><div class="app_header--right"><div class="header_search app_header--right-search"><div class="header_search--bg"></div><div class="header_search--input"><div class="header_search--ipt"><input><span class="search-icon"></span></div><div class="search-panel"></div></div></div></div></div><div class="home_recommends"><div class="app_home--video row"><div class="app_home--video-item col_3 col_sm_1_5"></div></div></div>', { "home-layout": "default" });
+test("推荐页侧栏选择七种布局并同步设置，设置页隐藏搜索且离开即恢复", async t => {
+  const ctx = await client(t, '<aside class="app_sidebar"><ul class="app_sidebar--pages-wrap"></ul><ul class="app_sidebar--settings"></ul></aside><div class="app_header--wrapper"><div class="app_header--right"><div class="header_search app_header--right-search"><div class="header_search--bg"></div><div class="header_search--input"><div class="header_search--ipt"><input><span class="search-icon"></span></div><div class="search-panel"></div></div></div></div></div><div class="home_recommends"><div class="app_home--video row"><div class="app_home--video-item col_3 col_sm_1_5"></div></div></div>', { "home-layout": "default" });
   const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
   location.hash = "#/page/home/recommends";
   const sync = mountLayout(ctx);
   const root = document.documentElement;
-  const cycle = document.querySelector(".app_header--right .bc-layout-picker");
-  assert.ok(cycle);
+  assert.equal(document.querySelector(".app_header--right .bc-layout-picker"), null);
+  const cycle = document.querySelector(".app_sidebar .bc-layout-picker");
+  const menu = document.querySelector("body > .bc-layout-menu");
+  assert.equal(menu.children.length, 7);
+  const trigger = cycle.querySelector("button");
+  Object.assign(window, { innerWidth: 900, innerHeight: 500 });
+  cycle.parentNode.getBoundingClientRect = () => ({ left: 0, right: 64, width: 64, height: 500, top: 0 });
+  document.querySelector(".app_sidebar--pages-wrap").getBoundingClientRect = () => ({ width: 64, height: 260, bottom: 260 });
+  document.querySelector(".app_sidebar--settings").getBoundingClientRect = () => ({ width: 64, height: 60, top: 440 });
+  const pages = document.querySelector(".app_sidebar--pages-wrap");
+  for (const top of [14, 82, 150, 218]) {
+    const item = document.createElement("li");
+    item.getBoundingClientRect = () => ({ top, bottom: top + 42, height: 42, width: 64 });
+    pages.append(item);
+  }
+  trigger.getBoundingClientRect = () => ({ top: 286, height: 42 });
+  Object.defineProperties(menu, { offsetWidth: { value: 178 }, offsetHeight: { value: 300 } });
+  sync();
+  assert.equal(cycle.style.top, "307px");
+  trigger.click();
+  assert.equal(menu.style.left, "72px");
+  assert.equal(menu.style.top, "157px");
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  assert.ok(menu.hidden);
+  trigger.click();
+  document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+  assert.ok(menu.hidden);
   const rules = [...document.head.querySelector("style").sheet.cssRules].filter(rule => rule.selectorText);
   const card = document.querySelector(".col_sm_1_5");
   const property = (element, key) => rules.filter(rule => rule.style.getPropertyValue(key) &&
     !rule.selectorText.includes("::") && element.matches(rule.selectorText)).at(-1)?.style.getPropertyValue(key);
   for (const mode of ["cols-3","cols-4","cols-5","cols-6","list-2","list-1","default"]) {
     cycle.querySelector("button").click();
-    await cycle.querySelector(`[data-mode="${mode}"]`).onclick();
+    assert.equal(menu.hidden, false);
+    await menu.querySelector(`[data-mode="${mode}"]`).onclick();
+    assert.ok(menu.hidden);
     assert.equal(ctx.config.get("home-layout"), mode);
     assert.equal(root.dataset.bcHomeLayout, mode === "default" ? undefined : mode);
     assert.equal(property(root, "--bc-columns"), mode === "default" ? undefined : mode.at(-1));
@@ -107,13 +135,15 @@ test("首页顶栏选择七种布局并同步设置，设置页隐藏搜索且�
   }
   await ctx.config.set("home-layout", "cols-4");
   assert.match(cycle.querySelector("button").textContent, /4列/);
-  await cycle.querySelector('[data-mode="cols-5"]').onclick();
+  trigger.click();
+  await menu.querySelector('[data-mode="cols-5"]').onclick();
   assert.equal(root.dataset.bcHomeLayout, "cols-5");
   const search = document.querySelector(".app_header--right-search");
+  trigger.click();
   for (const page of ["dynamic", "mine", "home/live"]) {
     location.hash = "#/page/" + page;
     sync();
-    assert.ok(!cycle.isConnected);
+    assert.ok(!cycle.isConnected && !menu.isConnected);
   }
   location.hash = "#/page/settings";
   sync();
@@ -123,18 +153,20 @@ test("首页顶栏选择七种布局并同步设置，设置页隐藏搜索且�
   location.hash = "#/page/home/recommends";
   sync();
   assert.ok(!root.hasAttribute("data-bc-settings"));
-  assert.ok(search.nextElementSibling === cycle);
+  assert.ok(!search.parentNode.contains(cycle));
   for (const focused of [true, false]) {
     search.classList.toggle("search_active", focused);
     assert.equal(property(search, "position"), "relative");
     assert.equal(property(search.querySelector(".header_search--bg"), "display"), "none");
     assert.equal(property(search.querySelector(".header_search--input"), "width"), "100%");
-    assert.equal(property(cycle, "margin-left"), "9px");
-    assert.equal(property(search, "height"), property(cycle.querySelector("button"), "height"));
+    assert.equal(property(menu, "position"), "fixed");
+    assert.equal(property(search, "height"), "32px");
     assert.ok(search.contains(document.querySelector(".search-icon")));
   }
   assert.ok(cycle.isConnected);
+  trigger.click();
   ctx.dispose();
+  assert.ok(!menu.isConnected);
   assert.ok(!cycle.isConnected);
 });
 
@@ -567,12 +599,12 @@ test("弹幕右键仅屏蔽本视频，菜单打开后切视频取消操作，�
   assert.equal(menu(), null);
 });
 
-test("字体入口定位常规卡片下拉框并聚焦，设置页卸载移除", async t => {
-  const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"></div><div class="settings_content--item theme-item"><div class="mt_md"><p>字体选择：</p><div class="dropdown"></div></div></div><div class="bc-font-controls"><input></div></div>');
+test("字体入口位于常规卡片下拉框旁并聚焦选择字体文件按钮，设置页卸载移除", async t => {
+  const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"></div><div class="settings_content--item theme-item"><div class="mt_md"><p>字体选择：</p><div class="dropdown"></div></div></div><div class="bc-font-controls"><button>选择字体文件</button><button>恢复默认字体</button></div></div>');
   const old = global.requestAnimationFrame;
   global.requestAnimationFrame = cb => cb();
   t.after(() => { global.requestAnimationFrame = old; });
-  const field = document.querySelector("input");
+  const field = document.querySelector(".bc-font-controls button");
   field.scrollIntoView = t.mock.fn();
   field.focus = t.mock.fn();
   const view = { openSection: t.mock.fn() };
@@ -606,7 +638,9 @@ test("趣味与外观设置的原生按钮和输入均有圆角底色，文件�
   assert.ok(items.includes("paws"));
   for (const key of ["badges", "self", "register"]) assert.ok(!items.includes(key), key);
   items.forEach(item => render(item, document.body));
-  for (const label of ["清零时长","选择字体文件","上传壁纸","应用系统字体","恢复默认字体"]) assert.ok(document.body.textContent.includes(label));
+  for (const label of ["清零时长","选择字体文件","上传壁纸","恢复默认字体"]) assert.ok(document.body.textContent.includes(label));
+  assert.equal(document.querySelector(".bc-font-controls input"), null);
+  assert.deepEqual([...document.querySelectorAll(".bc-font-controls button")].map(el => el.textContent), ["选择字体文件", "恢复默认字体"]);
   assert.equal(document.querySelector('input[type="file"]'), null);
   const rules = sharedRules();
   for (const el of document.querySelectorAll("button,input,select")) {
@@ -621,7 +655,7 @@ function sharedRules() {
   // linkedom 的 CSSOM 不解析匿名 @layer，只加载后面的通用控件与玻璃样式。
   style.textContent = css.slice(css.indexOf(".bc-btn, .bc-input"));
   document.head.append(style);
-  return [...style.sheet.cssRules];
+  return [...style.sheet.cssRules].filter(rule => rule.selectorText);
 }
 
 test("仅设置壁纸使插件卡片与分组启用背景模糊，离开页面时还原", async t => {
@@ -644,23 +678,32 @@ test("播放器和设置中心四项开关双向同步，按视频清空不动�
   const { ctx, fn } = await playerFixture(t);
   const { onSettingsPageLoaded } = await import("../plugins/bilicat-danmaku-filter/src/renderer.js");
   const host = document.createElement("div");
-  onSettingsPageLoaded({ createSettingsItem(item) {
-    item.children[0].props.onVnodeMounted({ el: host });
-  } }, ctx);
+  const { PluginConfigView } = await import("../packages/core/src/renderer/views/PluginConfigView.js");
+  const { renderSetting } = await import("../packages/core/src/renderer/components/SettingRow.js");
+  const view = new PluginConfigView(ctx.config, ctx.signal);
+  onSettingsPageLoaded(view, ctx);
+  const [editor, ...controls] = view.sections()[0].children;
+  editor.props.onVnodeMounted({ el: host });
+  const rows = () => controls.map(renderSetting);
   const panel = document.querySelector(".bc-dm-player");
   const switches = root => [...root.querySelectorAll(".bc-dm-switches button")];
-  assert.equal(switches(host).length, 4);
+  assert.equal(rows().length, 4);
+  assert.equal(switches(host).length, 0);
+  assert.equal(host.querySelector("select option:last-child").disabled, true);
+  assert.equal(host.querySelector("select").parentNode.textContent.includes("导入导出"), true);
   for (let i = 0; i < 4; i++) {
     assert.equal(switches(panel)[i].getAttribute("aria-pressed"), "true");
-    await switches(host)[i].onclick();
+    assert.equal(rows()[i].children[1].props.role, "switch");
+    await rows()[i].children[1].props.onClick();
     assert.equal(switches(panel)[i].getAttribute("aria-pressed"), "false");
     await switches(panel)[i].onclick();
-    assert.equal(switches(host)[i].getAttribute("aria-pressed"), "true");
+    assert.equal(rows()[i].children[1].props["aria-checked"], true);
   }
   await ctx.config.set("globalWords", ["全局"]);
   await ctx.config.set("videoWords", { BV123: ["本集"], BV987: ["另一个"] });
   const button = label => [...host.querySelectorAll("button")].find(el => el.textContent === label);
-  await button("BV123").onclick();
+  const scope = host.querySelector("select");
+  scope.onchange({ target: { value: "BV123" } });
   await button("清空本视频").onclick();
   assert.deepEqual(ctx.config.get("videoWords"), { BV987: ["另一个"] });
   assert.equal(fn.filter({ text: "本集" }), 0);
@@ -734,4 +777,102 @@ test("首页切换直播仍显示趴猫，按可见标签和窗口按钮重新�
   assert.equal(style.getPropertyValue("--bc-search-room"), "490px");
   ctx.dispose();
   assert.ok(!style.getPropertyValue("--bc-search-room"));
+});
+
+for (const mode of ["normal", "web", "full"]) {
+  test(`视频 ${mode} 模式点击箭头内的 SVG 能打开和关闭详情，窄窗口不触发原生扩窗`, async t => {
+    const html = `
+      <div class="app_player hide-right ${mode === "full" ? "player-full-screen" : ""}">
+        <div class="app_player--wrap">
+          <div class="bpx-player-container" data-screen="${mode}"></div>
+          <div class="app_player--right"><span class="app_player--toggle-btn btn-toggle-panel"><svg></svg></span>
+          <div class="app_player--right-body"></div></div>
+        </div>
+      </div>`;
+    const player = { isShowPanel: true, isWinSizeEnough: false,
+      get isShowRight() { return this.isShowPanel && this.isWinSizeEnough; } };
+    const ctx = await client(t, html, {}, { usePlayerStore: player });
+    (await import("../plugins/bililoader-extension/src/renderer.js")).onReady(ctx);
+    let resizes = 0;
+    // 1.16.5 的原生处理器在尺寸不足时只请求扩窗。
+    const button = document.querySelector(".btn-toggle-panel");
+    document.addEventListener("click", () => {
+      if (!player.isWinSizeEnough) resizes++;
+      else player.isShowPanel = !player.isShowPanel;
+    });
+    const click = () => button.querySelector("svg").dispatchEvent(new Event("click", { bubbles: true }));
+    click();
+    assert.equal(player.isShowRight, true);
+    click();
+    assert.equal(player.isShowRight, false);
+    assert.equal(resizes, 0);
+    player.isWinSizeEnough = true;
+    click();
+    assert.equal(player.isShowRight, true);
+    click();
+    assert.equal(player.isShowRight, false);
+    player.isWinSizeEnough = false;
+    ctx.dispose();
+    click();
+    assert.equal(resizes, 1);
+  });
+}
+
+test("五个折叠栏默认收起，搜索隐藏配置会展开，调试端口仅保存合法整数", async t => {
+  const ctx = await client(t, "", { ...funDefaults(), ...require("../plugins/bilicat-icon-studio/defaults.json"),
+    ...require("../packages/core/src/init/defaults.json") });
+  const { PluginConfigView } = await import("../packages/core/src/renderer/views/PluginConfigView.js");
+  const view = new PluginConfigView(ctx.config, ctx.signal);
+  view._renderPluginSettings();
+  for (const name of ["bilicat-fun", "bilicat-icon-studio"]) {
+    (await import("../plugins/" + name + "/src/renderer.js")).onSettingsPageLoaded(view.forPlugin(ctx.signal, name), ctx);
+  }
+  let render;
+  Vue.render = vnode => { render = vnode.type.setup(); };
+  view.renderSettingsWrapper();
+  function find(node, type) {
+    if (node?.type === type) return [node];
+    return Array.isArray(node?.children) ? node.children.flatMap(child => find(child, type)) : [];
+  }
+  const details = find(render(), "details");
+  assert.deepEqual(details.map(d => d.children[0].children), [
+    "更多微调选项", "主题包分享与备份", "高级入口选项", "播放页导航细节", "高级与开发者选项",
+  ]);
+  assert.ok(details.every(d => d.props.class === "bc-disclosure" && !d.props.open));
+  view._catalogState.query = "enableMcpServer";
+  const [advanced] = find(render(), "details");
+  assert.equal(advanced.props.open, true);
+  assert.equal(find(advanced, "button").filter(b => b.props.role === "switch").length, 2);
+  const input = advanced.children[1].children.at(-1).children[0].children[1].type();
+  t.mock.method(window.BiliComponents.Toast, "show", () => {});
+  const target = { value: "65535" };
+  await input.props.onChange({ target });
+  assert.equal(target.value, 9222);
+  await input.props.onChange({ target: { value: "9350" } });
+  assert.equal(ctx.config.get("mcpDebugPort"), 9350);
+});
+
+test("成长路线在五个阈值切换称号，实时更新本阶进度，满级和清零后显示正确", async t => {
+  const ctx = await client(t, "", funDefaults());
+  let panel;
+  (await import("../plugins/bilicat-fun/src/renderer.js")).onSettingsPageLoaded({
+    bind: () => null,
+    createSettingsItem(item) { panel = item.children.find(node => typeof node?.type === "function").type; },
+  }, ctx);
+  const titles = ["小奶猫", "沙发干饭猫", "熬夜刷番大橘", "资深吸猫师", "哔哩猫守护神"];
+  for (const [index, hours] of [0, 2, 10, 30, 100].entries()) {
+    await ctx.config.set("clock", { total: hours * 3600000 });
+    const [row, progress, hint, route] = panel().children;
+    assert.ok(row.children[0].children.startsWith(titles[index]));
+    assert.equal(progress.props.value, index === 4 ? 1 : 0);
+    assert.ok(hint.children.includes(titles[index + 1] || "已达最高称号"));
+    assert.deepEqual(route.children.map(step => step.props.class),
+      titles.map((_, i) => i < index ? "unlocked" : i === index ? "current" : "locked"));
+    assert.deepEqual(route.children.map(step => step.children[1].children), ["0 小时","2 小时","10 小时","30 小时","100 小时"]);
+  }
+  await ctx.config.set("clock", { total: 6 * 3600000 });
+  assert.equal(panel().children[1].props.value, .5);
+  assert.match(panel().children[2].children, /4\.00 小时/);
+  await ctx.config.set("clock", { total: 0 });
+  assert.equal(panel().children[1].props.value, 0);
 });

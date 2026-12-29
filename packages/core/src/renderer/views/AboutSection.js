@@ -1,7 +1,7 @@
 import { renderDownloadProgress } from "./DownloadProgress.js";
 import { catTV } from "../assets/icons.js";
 import { copyText } from "../utils/copyText.js";
-import { Badge, SettingCard, SettingRow, ConfirmDialog, Margin, Select } from "../components/index.js";
+import { Toast, Badge, SettingCard, SettingRow, ConfirmDialog, Margin, Select } from "../components/index.js";
 import {
   UPDATE_CHANNELS,
   normalizeUpdateChannel,
@@ -35,6 +35,21 @@ export function createAboutSection(view, management) {
     `Node.js ${versions.node}`,
   ].join(" · ");
 
+  async function exportLogs(save) {
+    if (state.exporting) return;
+    state.exporting = true;
+    try {
+      const result = await management.exportDiagnostics(save);
+      if (!result) return;
+      if (!save) await navigator.clipboard.writeText(result);
+      Toast.show({ content: save ? "已导出脱敏诊断日志" : "已复制脱敏诊断日志" });
+    } catch {
+      Toast.show({ content: save ? "导出失败，请检查保存位置" : "复制失败，请检查剪贴板权限" });
+    } finally {
+      state.exporting = false;
+    }
+  }
+
   const AboutPanel = {
     setup() {
       return () => h("div", { class: "bl-about-panel" }, [
@@ -67,14 +82,21 @@ export function createAboutSection(view, management) {
             h(VButton, { text: "打开配置目录", onClick: () => management.openProfileFolder() }),
           ]),
         ]),
+        SettingCard("诊断日志", [
+          h("p", { class: "bc-muted" }, "仅包含运行环境、插件状态和近期事件摘要。第三方插件以编号显示。"),
+          h("div", { class: "bc-actions" }, [
+            h(VButton, { text: "导出脱敏诊断日志", disabled: state.exporting, onClick: () => exportLogs(true) }),
+            h(VButton, { text: "复制脱敏日志", disabled: state.exporting, onClick: () => exportLogs(false) }),
+          ]),
+        ]),
         h("footer", { class: "bc-muted" }, "基于 BiliLoader (MIT) 开发 · BiliCat 采用 GPLv3 开源协议"),
       ]);
     },
   };
 
   view.createSettingsItem({
-    name: "关于 BiliCat",
-    description: "哔哩猫 版本与更新 更新通道 updateChannel 运行环境 配置目录 " + runtimeText,
+    name: "关于与诊断",
+    description: "哔哩猫 版本与更新 更新通道 updateChannel 运行环境 配置目录 导出脱敏诊断日志 复制脱敏日志 " + runtimeText,
     id: "bililoader-about",
     order: Infinity,
     children: [h(AboutPanel)],

@@ -1,4 +1,7 @@
 (() => {
+  // preload 迟于房间补注入到达时，由正常入口接管。
+  window.__bilicatRoomKeys?.dispose();
+  if (window.__bilicatShortcuts) return;
   const groups = {
     "播放控制": [
       ["play", "播放 / 暂停", "Space", 32], ["backward", "快退", "ArrowLeft", 37],
@@ -60,14 +63,30 @@
   const blocked = new Set();
   const mapped = new Map();
   const synthetic = new WeakSet();
+  const held = new Map();
+  const types = ["keydown", "keypress", "keyup"];
+  function editing(target) {
+    return target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(target?.tagName)
+      || target?.closest?.("input, textarea, select, [data-bc-recording]");
+  }
+  let composing = false;
+  function startComposition() { composing = true; }
+  function reset() {
+    composing = false;
+    held.clear();
+  }
   function handle(event) {
-    if (synthetic.has(event) || event.isComposing || event.keyCode === 229) return;
+    if (synthetic.has(event)) return;
+    const previous = held.get(event.code);
+    if (event.type === "keyup" || event.type === "keydown" && !event.repeat) held.delete(event.code);
+    if (composing || event.isComposing || event.keyCode === 229) return;
     const target = event.composedPath?.()[0] || event.target;
-    if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(target?.tagName)
-      || target?.closest?.("input, textarea, select, [data-bc-recording]")) return;
-    const key = fromEvent(event);
+    if (editing(target) || editing(document?.activeElement)) return;
+    // 先松开 Shift 等修饰键时，仍给原功能送出配对的 keyup。
+    const key = previous && (event.type !== "keydown" || event.repeat) ? previous : fromEvent(event);
     const item = mapped.get(key);
     if (!item && !blocked.has(key)) return;
+    if (event.type === "keydown" && event.code) held.set(event.code, key);
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!item) return;
@@ -75,7 +94,7 @@
     const shiftKey = original.startsWith("Shift+");
     const base = original.split("+").pop();
     const code = base === "[" ? "BracketLeft" : base === "]" ? "BracketRight" : /^[A-Z]$/.test(base) ? "Key" + base : base;
-    const forwarded = new KeyboardEvent("keydown", {
+    const forwarded = new KeyboardEvent(event.type, {
       bubbles: true, cancelable: true, composed: true, repeat: event.repeat, shiftKey, code,
       key: base === "Space" ? " " : code.startsWith("Key") && !shiftKey ? base.toLowerCase() : base,
       keyCode, which: keyCode,
@@ -84,6 +103,15 @@
     (target || document.activeElement || window).dispatchEvent(forwarded);
   }
   let active = true;
+  function listen(enabled) {
+    const method = enabled ? "addEventListener" : "removeEventListener";
+    for (const type of types) window[method](type, handle, { capture: true });
+    window[method]("compositionstart", startComposition, { capture: true });
+    window[method]("compositionend", reset, { capture: true });
+    window[method]("blur", reset);
+    if (!enabled) reset();
+    else held.clear();
+  }
   function refresh() {
     blocked.clear();
     mapped.clear();
@@ -95,15 +123,14 @@
       if (rules[id]?.disabled || key !== original) blocked.add(original);
       if (!rules[id]?.disabled && key !== original) mapped.set(key, item);
     }
-    if (active && ctx.config.get("enabled")) window.addEventListener("keydown", handle, { capture: true });
-    else window.removeEventListener("keydown", handle, { capture: true });
+    listen(active && ctx.config.get("enabled") && (blocked.size || mapped.size));
   }
   // renderer 与页面脚本共享同一份键位表，不向页面暴露配置读写能力。
   window.__bilicatShortcuts = Object.freeze({ groups: Object.freeze(groups), items, binding, fromEvent, conflict, normalizeBlocked });
   const unsubscribe = ctx.config.onChange(refresh);
   ctx.onDispose(() => {
     unsubscribe();
-    window.removeEventListener("keydown", handle, { capture: true });
+    listen(false);
     delete window.__bilicatShortcuts;
   });
   ctx.onActiveChange(value => { active = value; refresh(); });

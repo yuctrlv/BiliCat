@@ -33,12 +33,13 @@ async function player(t, rules, options) {
   return { win, received, press, ipc };
 }
 
-test("快捷键内置清单通过客户端 schema 并解析两个入口", () => {
+test("快捷键内置清单通过客户端 schema 并解析三个入口", () => {
   const manifest = require("../plugins/bilicat-shortcuts/manifest.json");
   const plugin = readPluginFiles(dir, manifest);
   assert.equal(manifest.id, id);
   assert.equal(plugin.injects.pageScripts.length, 1);
   assert.ok(plugin.injects.renderer);
+  assert.ok(plugin.injects.main);
 });
 
 test("禁用只拦截原组合，关总开关和停止插件都释放捕获监听", async t => {
@@ -235,3 +236,102 @@ test("单独松开修饰键可录制屏蔽，组合键不提前结束录制", as
   assert.equal(press("ControlLeft", ctrl), true);
   assert.equal(press("KeyK", { ctrlKey: true }), false);
 });
+
+for (const embedded of [false, true]) {
+  test((embedded ? "主窗口内嵌" : "独立") + "直播间在无 preload 子帧中拦截、改键并随停用还原", async t => {
+    const { EventEmitter } = require("node:events");
+    const vm = require("node:vm");
+    const { mockMain, PluginMainLoader } = require("./helpers.cjs");
+    fs.cpSync(dir, path.join(BiliLoader.path.plugins, id), { recursive: true });
+    loadPluginsIfEnabled();
+    const rules = Object.fromEntries(["openMain", "switchWindow", "focusLive", "toggleMaximize",
+      "showBiliPet", "focusUniversal", "toggleComment", "play", "mute", "fullscreen", "danmaku"]
+      .map(name => [name, { disabled: true }]));
+    patchConfig(id, { rules, blockedKeys: ["Tab"] });
+    const app = mockMain(t);
+    new PluginMainLoader().initialize();
+    const wc = new EventEmitter();
+    wc.isDestroyed = () => false;
+    const preload = embedded ? null : await startPreloads(t, { webURL: "https://live.bilibili.com/desktop/123" });
+    wc.send = (channel, ...args) => preload?.ipc.emit(channel, {}, ...args);
+    t.mock.method(require("./helpers.cjs").electron.webContents, "getAllWebContents", () => [wc]);
+    function room(route, world) {
+      const location = new URL("https://live.bilibili.com/" + route);
+      const window = world?.window || new EventTarget();
+      const document = { activeElement: null };
+      const page = world || vm.createContext({ window, location });
+      Object.assign(page, { document, KeyboardEvent: KeyEvent });
+      const received = [];
+      return {
+        get url() { return location.href; },
+        location, window, document, received, send() {},
+        executeJavaScript(code) { vm.runInContext(code, page); return Promise.resolve(); },
+        press(code, type = "keydown", fields = {}) {
+          const event = new KeyEvent(type, { code, ...fields });
+          window.dispatchEvent(event);
+          return event.defaultPrevented;
+        },
+      };
+    }
+    const shell = room("desktop/123", preload?.worlds.get(0));
+    const child = room("blanc/123?liteVersion=true");
+    wc.mainFrame = embedded ? { url: "https://bilipc.bilibili.com/index.html" } : shell;
+    wc.mainFrame.framesInSubtree = [...new Set([wc.mainFrame, shell])];
+    app.emit("web-contents-created", {}, wc);
+    wc.emit("dom-ready");
+    wc.mainFrame.framesInSubtree.push(child);
+    wc.emit("did-frame-finish-load", {}, false);
+    wc.emit("did-frame-finish-load", {}, false);
+    for (const frame of [shell, child]) {
+      for (const type of ["keydown", "keyup"]) {
+        frame.window.addEventListener(type, e => frame.received.push([type, e.code, e.keyCode]));
+        for (const code of [...Array.from("ABZGPLCMFD", k => "Key" + k), "Space", "Tab"]) {
+          assert.equal(frame.press(code, type), true, frame.url + " " + type + " " + code);
+        }
+      }
+      assert.deepEqual(frame.received, []);
+    }
+    for (const target of [{ tagName: "TEXTAREA" }, { tagName: "INPUT" }, { isContentEditable: true }]) {
+      assert.equal(child.press("KeyA", "keydown", { composedPath: () => [target] }), false);
+      child.document.activeElement = target;
+      assert.equal(child.press("KeyA"), false);
+      child.document.activeElement = null;
+    }
+    assert.equal(child.press("KeyA", "keydown", { isComposing: true }), false);
+    assert.equal(child.press("KeyA", "keydown", { keyCode: 229 }), false);
+    child.window.dispatchEvent(new Event("compositionstart"));
+    assert.equal(child.press("KeyA"), false);
+    child.window.dispatchEvent(new Event("compositionend"));
+    assert.equal(child.press("KeyA"), true);
+    patchConfig(id, { rules: { openMain: { customKey: "Shift+K" }, fullscreen: { customKey: "T" } } });
+    for (const frame of [shell, child]) {
+      frame.received.length = 0;
+      assert.equal(frame.press("KeyA"), true);
+      assert.equal(frame.press("KeyK", "keydown", { shiftKey: true }), true);
+      assert.equal(frame.press("KeyK", "keyup"), true);
+      assert.equal(frame.press("KeyT"), true);
+      assert.deepEqual(frame.received, [["keydown", "KeyA", 65], ["keyup", "KeyA", 65], ["keydown", "KeyF", 70]]);
+    }
+    patchConfig(id, { enabled: false });
+    assert.equal(child.press("KeyA"), false);
+    assert.equal(wc.listenerCount("did-frame-finish-load"), 0);
+    patchConfig(id, { enabled: true });
+    assert.equal(child.press("KeyA"), true);
+    manager.setPluginEnabled(id, false);
+    for (const frame of [shell, child]) {
+      assert.equal(frame.press("KeyA"), false);
+      assert.equal(getEventListeners(frame.window, "keyup").length, 1);
+      assert.equal(getEventListeners(frame.window, "keydown").length, 1);
+      assert.equal(frame.window.__bilicatRoomKeys, undefined);
+    }
+    assert.equal(app.listenerCount("web-contents-created"), 0);
+    manager.setPluginEnabled(id, true);
+    assert.equal(child.press("KeyA"), true);
+    child.location.pathname = "/activity";
+    wc.emit("did-navigate-in-page");
+    assert.equal(child.press("KeyA"), false);
+    assert.equal(child.window.__bilicatShortcuts, undefined);
+    wc.emit("destroyed");
+    assert.equal(wc.listenerCount("did-frame-navigate"), 0);
+  });
+}

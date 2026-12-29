@@ -1,3 +1,4 @@
+import { mountVideoSidebar } from "./modules/videoSidebar.js";
 import { mountAutoNext } from "./modules/autoNext.js";
 import { sleepSetting } from "./modules/sleep/settings.js";
 import { visibilitySettings } from "./modules/visibility/settings.js";
@@ -10,7 +11,10 @@ import { stealthSetting } from "./modules/stealth/settings.js";
 import { cdnSettings } from "./modules/custom-cdn/settings.js";
 
 export function onReady(ctx) {
-  if (location.pathname === "/player.html") mountAutoNext(ctx);
+  if (location.pathname === "/player.html") {
+    mountAutoNext(ctx);
+    mountVideoSidebar(ctx);
+  }
 }
 
 export function onPageLoaded(url, ctx) {
@@ -61,6 +65,10 @@ export function onSettingsPageLoaded(view, ctx) {
     name: "直播",
     children: [
       stealthSetting(view, ctx),
+      view.bind(ctx.config, "live-player-danmaku-input", window.BiliComponents.Checkbox, {
+        label: "直播间播控条内嵌发弹幕框",
+        description: "收起右侧聊天栏或全屏时，在底部播控条中间直接发弹幕。",
+      }),
       view.bind(ctx.config, "hide-live-gift-bar", window.BiliComponents.Checkbox, {
         label: "隐藏直播间底部送礼栏",
         description: "播放器自动撑满腾出的高度。",

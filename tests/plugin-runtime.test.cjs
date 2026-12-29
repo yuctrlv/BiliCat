@@ -13,7 +13,7 @@ test("管理操作仅限主界面，播放窗口和子帧不能读写框架配�
   assert.equal((await index.runtime.management.config.read()).enabled, true);
   assert.equal(player.runtime.management, null);
   assert.equal(handlers.has("BiliLoader.BiliLoader.api"), false);
-  for (const method of ["readConfig", "patchConfig", "listPlugins", "relaunch"]) {
+  for (const method of ["readConfig", "patchConfig", "listPlugins", "exportDiagnostics", "relaunch"]) {
     await assert.rejects(player.ipc.invoke("BiliLoader.manage", method, []), /无效的管理请求/);
   }
   await assert.rejects(index.ipc.invoke("BiliLoader.manage", "writeConfig", []), /未知的管理方法/);
@@ -269,4 +269,38 @@ test("快速导航只卸载一次，并取消已经过期的页面", async t => 
   await Promise.all([navigate("B"), navigate("C")]);
   assert.deepEqual(events.demo, ["ready", "load A", "cleanup A", "unload A", "load C"]);
   loader.dispose();
+});
+
+test("诊断导出在启动队列清空后保留安全事件，文件和复制内容一致，取消不写入", async t => {
+  const { electron, patchConfig } = require("./helpers.cjs");
+  const { log, clearLogs } = require("../packages/core/src/logger.js");
+  const filePath = path.join(BiliLoader.path.profile, "diagnostics.txt");
+  electron.app.getVersion = () => "1.2.3";
+  electron.dialog = { showSaveDialog: async () => ({ canceled: true, filePath }) };
+  t.after(() => { delete electron.app.getVersion; delete electron.dialog; });
+  for (const id of ["account-switcher", "download-enhance", "bilicat-fun", "uid-87654321"]) {
+    fixture(path.join(BiliLoader.path.plugins, id), id, "1.0.0", { name: "private@example.org" });
+  }
+  await patchConfig("", { disabledPlugins: ["download-enhance"] });
+  BiliLoader.pluginErrors["bilicat-fun"] = "好友 UID 87654321";
+  log("插件加载失败:", "Cookie: SESSDATA=secret; Authorization: Bearer sensitive", "UID=87654321");
+  log("https://private.example.org/uids", "private@example.org", "friends: 87654321");
+  log("插件目录创建失败:", "C:/Users/Alice/private", "/home/Bob/private");
+  clearLogs();
+  const { management } = clientFrame("index.html").runtime;
+  assert.equal(await management.exportDiagnostics(true), false);
+  assert.equal(fs.existsSync(filePath), false);
+  electron.dialog.showSaveDialog = async () => ({ filePath });
+  assert.equal(await management.exportDiagnostics(true), true);
+  const text = await management.exportDiagnostics(false);
+  assert.equal(fs.readFileSync(filePath, "utf8"), text);
+  for (const part of ["客户端 1.2.3", "BiliCat ", "Electron ", "Node.js ", process.platform, "插件加载失败", "<USER>"]) {
+    assert.ok(text.includes(part), part);
+  }
+  assert.match(text, /已启用：.*account-switcher/);
+  assert.match(text, /已禁用：.*download-enhance/);
+  assert.match(text, /异常：.*bilicat-fun/);
+  electron.app.getVersion = () => "1.2.3 private@example.org";
+  assert.doesNotMatch(await management.exportDiagnostics(false), /private@example/);
+  assert.doesNotMatch(text, /cookie|SESSDATA|secret|authorization|bearer|sensitive|87654321|private|alice|bob|https?:|@/i);
 });

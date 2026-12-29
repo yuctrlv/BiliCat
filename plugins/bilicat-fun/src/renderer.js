@@ -1,5 +1,5 @@
 import { mountAccount } from "./account.js";
-import { mountCompanion, summary } from "./companion.js";
+import { mountCompanion, summary, stages, growth } from "./companion.js";
 import { mountNavigation, settingsReady } from "./navigation.js";
 import { mountBadges, mountRegistration, snapshotURL } from "./badges.js";
 
@@ -81,23 +81,40 @@ export function onSettingsPageLoaded(view, { config, ipc, onDispose }) {
     })]);
   }
   const option = (key, label, description) => view.bind(config, key, Checkbox, { label, description });
-  const stats = Vue.ref(summary(config.get("clock")));
-  onDispose(config.onChange((key, value) => { if (key === "clock") stats.value = summary(value); }));
+  const clock = Vue.ref(config.get("clock"));
+  onDispose(config.onChange((key, value) => { if (key === "clock") clock.value = value; }));
   view.createSettingsItem({
-    id: "bilicat-fun", name: "哔哩猫趣味工坊",
+    id: "bilicat-fun", name: "趣味与陪伴",
     children: [
       Vue.h("strong", { class: "bc-episode-anchor" }, "播放与账号"),
-      option("episodes", "合集 / 分 P 接管 ‹ › 切换上下集"),
-      option("hideArrows", "无历史时隐藏灰色箭头"),
-      option("hint", "显示切集帮助角标"),
+      option("episodes", "合集 < > 切集接管", "用播放页箭头切换合集或分 P 的上一集、下一集"),
+      { disclosure: "播放页导航细节", children: [
+        option("hideArrows", "隐藏播放页失效的 < > 按钮"),
+        option("hint", "保留 < > 旁的 ? 说明角标"),
+      ] },
       option("experience", "账号卡显示经验值与每日任务", "仅查询，不执行任务"),
-      Vue.h(() => Vue.h("div", { class: "bc-row" }, [stats.value, Vue.h("button", {
-        type: "button", class: "bc-btn",
-        async onClick() {
-          try { await ipc.invoke("reset"); }
-          catch (error) { Toast.show({ content: error.message }); }
-        },
-      }, "清零时长")])),
+      Vue.h(() => {
+        const { current, progress, message } = growth(clock.value?.total);
+        const reset = Vue.h("button", {
+          type: "button", class: "bc-btn",
+          async onClick() {
+            try { await ipc.invoke("reset"); }
+            catch (error) { Toast.show({ content: error.message }); }
+          },
+        }, "清零时长");
+        return Vue.h("div", { class: "bc-growth" }, [
+          Vue.h("div", { class: "bc-row" }, [Vue.h("strong", null, summary(clock.value)), reset]),
+          Vue.h("progress", { max: 1, value: progress, "aria-label": message }),
+          Vue.h("p", { class: "bc-muted" }, message),
+          Vue.h("ol", null, stages.map(([hours, name], index) => Vue.h("li", {
+            class: index < current ? "unlocked" : index === current ? "current" : "locked",
+            "aria-current": index === current ? "step" : undefined,
+          }, [
+            Vue.h("span", null, (index < current ? "✓ " : "") + name),
+            Vue.h("small", null, hours + " 小时"),
+          ]))),
+        ]);
+      }),
       option("track", "本地陪伴时长统计与成长称号"),
       option("night", "深夜护肝提示"),
       option("stretch", "连续使用一小时提醒喝水、伸懒腰"),

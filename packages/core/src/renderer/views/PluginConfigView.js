@@ -1,5 +1,5 @@
 import {
-  BaseComponent, Button, Checkbox, ConfirmDialog, Margin, Menu, SettingCard, Tabs, Toast
+  BaseComponent, Button, Checkbox, ConfirmDialog, Menu, SettingCard, SettingRow, Tabs, Toast
 } from "../components/index.js";
 import { presentation } from "../components/presentation.js";
 import { renderSetting } from "../components/SettingRow.js";
@@ -10,6 +10,33 @@ import { mountPluginsView } from "./PluginsView.js";
 
 const CATALOG_MIN_WIDTH = 860;
 
+// 同一优先级保留插件声明的 order 和注册顺序。
+const groups = [
+  "bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-shortcuts",
+  "bilicat-icon-studio", "bc-wallpaper", "bc-home-header", "bc-branding", "bl-sidebar-item",
+  "bilicat-fun", "bl-general-item",
+];
+const utilities = ["account-switcher", "download-enhance", "image-viewer-enhance"];
+function priority({ id, owner }) {
+  if (typeof id !== "string") return groups.length + 1;
+  if (!owner && id === "bililoader") return groups.length + 2;
+  if (!owner && id === "bililoader-about") return groups.length + 3;
+  if (utilities.includes(owner)) return groups.length;
+  const index = groups.indexOf(id === "bc-sidebar-links" ? "bl-sidebar-item" : id);
+  const expected = id.startsWith("bl-") ? "bililoader-extension" : id.startsWith("bc-") ? "bilicat-icon-studio" : id;
+  return index >= 0 && owner === expected ? index : groups.length + 1;
+}
+
+function renderChild(child, query) {
+  if (child instanceof BaseComponent) return renderSetting(child);
+  if (!child?.disclosure) return child;
+  const match = query && searchable(child).toLowerCase().includes(query);
+  return Vue.h("details", { class: "bc-disclosure", key: child.disclosure, open: Boolean(match) }, [
+    Vue.h("summary", null, child.disclosure),
+    Vue.h("div", null, child.children.map(item => Vue.h("div", { class: "bc-entry" }, [renderChild(item, query)]))),
+  ]);
+}
+
 const keys = new WeakMap();
 
 function searchable(child) {
@@ -17,7 +44,7 @@ function searchable(child) {
   if (!child || typeof child !== "object") return String(child ?? "");
   const meta = child[presentation];
   const nested = meta?.children || child.children;
-  return [keys.get(child), meta?.label, meta?.description, meta?.placeholder, child._label,
+  return [child.disclosure, keys.get(child), meta?.label, meta?.description, meta?.placeholder, child._label,
     child._props?.text, child.props?.title, child.props?.description,
     Array.isArray(child._options) ? child._options.map(option => option.label).join(" ") : "",
     Array.isArray(nested) || typeof nested === "string" ? searchable(nested) : "",
@@ -205,7 +232,7 @@ export class PluginConfigView {
 
   sections() {
     // 仅合并展示，保留各插件的控件和订阅，任一插件退出时自动回退。
-    const items = this.settings_items;
+    const items = this.settings_items.slice().sort((a, b) => priority(a) - priority(b));
     const sidebar = items.find(item => item.owner === "bililoader-extension" && item.id === "bl-sidebar-item");
     const links = items.find(item => item.owner === "bilicat-icon-studio" && item.id === "bc-sidebar-links");
     if (!sidebar || !links) return items;
@@ -264,7 +291,7 @@ export class PluginConfigView {
             const props = { key: item.id, "data-bl-section-index": index };
             if (item.id === "bililoader-about" && !item.owner) return h("section", props, item.children);
             return SettingCard(item.name, item.children.map(child =>
-              child instanceof BaseComponent ? renderSetting(child) : child
+              renderChild(child, state.query.trim().toLowerCase())
             ), props);
           })) : h("div", { class: "bc-empty", role: "status" }, [
             emptyCat(), h("p", null, "没有找到相关设置，换个关键词试试吧"),
@@ -377,19 +404,38 @@ export class PluginConfigView {
   }
 
   _renderPluginSettings() {
+    const config = this.config;
+    const port = Vue.ref(config.get("mcpDebugPort"));
+    const unsubscribe = config.onChange((key, value) => {
+      if (key === "mcpDebugPort") port.value = value;
+    });
+    this.signal.addEventListener("abort", unsubscribe, { once: true });
+    const portInput = Vue.h(() => Vue.h("input", {
+      class: "bc-input", type: "number", min: 1, max: 65534, value: port.value,
+      "aria-label": "MCP 调试端口",
+      async onChange({ target }) {
+        const value = Number(target.value);
+        try {
+          if (!Number.isInteger(value) || value < 1 || value > 65534) throw Error("请输入 1 到 65534 的整数");
+          await config.set("mcpDebugPort", value);
+          Toast.show({ content: "端口已保存，重启客户端后生效" });
+        } catch (error) {
+          target.value = port.value;
+          Toast.show({ content: error.message });
+        }
+      },
+    }));
+    const portRow = SettingRow("MCP 调试端口", "1–65534，重启后生效", portInput);
+    keys.set(portRow, "mcpDebugPort");
     this.createSettingsItem({
-      id: "bililoader",
-      name: "BiliCat",
+      id: "bililoader", name: "BiliCat 框架设置",
       children: [
-        this.bind(this.config, "enabled", Checkbox, {
-          label: "启用插件", restart: true, margin: { marginTop: Margin.MD },
-        }),
-        this.bind(this.config, "blockAppUpdate", Checkbox, {
-          label: "禁用客户端自动更新", restart: true, margin: { marginTop: Margin.XS },
-        }),
-        this.bind(this.config, "enableMcpServer", Checkbox, {
-          label: "启用 MCP 调试服务器", restart: true, margin: { marginTop: Margin.XS },
-        }),
+        this.bind(config, "enabled", Checkbox, { label: "启用插件", restart: true }),
+        { disclosure: "高级与开发者选项", children: [
+          this.bind(config, "blockAppUpdate", Checkbox, { label: "阻止客户端自动更新", restart: true }),
+          this.bind(config, "enableMcpServer", Checkbox, { label: "启用 MCP 调试服务器", restart: true }),
+          portRow,
+        ] },
       ],
     });
   }

@@ -106,6 +106,7 @@ function createManagement(versions) {
       onChange: listener => subscribe("", listener),
     },
     openExternal: url => invoke("openExternal", [url]),
+    exportDiagnostics: save => invoke("exportDiagnostics", [save]),
     openProfileFolder: () => invoke("openProfileFolder"),
     relaunch: () => invoke("relaunch"),
     checkBiliLoaderUpdate: options => invoke("checkBiliLoaderUpdate", [options]),

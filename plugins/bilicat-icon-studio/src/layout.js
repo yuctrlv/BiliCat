@@ -76,8 +76,7 @@ const styles = `
     top: calc(100% + 6px); box-sizing: border-box; -webkit-app-region: no-drag;
   }
   [data-bc-search="default"] { --bc-search-width: 300px; }
-  html[data-bc-search]:not([data-bc-search="default"]) .app_header--right-search:not(:has(+ .bc-layout-picker)),
-  html[data-bc-search]:not([data-bc-search="default"]) .bc-layout-picker { margin-right: auto; }
+  html[data-bc-search]:not([data-bc-search="default"]) .app_header--right-search { margin-right: auto; }
   ${header} .bc-header-quick-actions { margin-left: 10px; }
 
   ${[3,4,5,6].map(n => `[data-bc-home-layout="cols-${n}"] { --bc-item: ${+(100/n).toFixed(4)}%; --bc-columns: ${n}; }`).join("\n")}
@@ -110,28 +109,31 @@ const styles = `
   }
   [data-bc-settings] .app_header--right-search,
   [data-bc-settings] .app_header--right-divider { display: none !important; }
-  .bc-layout-picker { position: relative; flex: none; margin-left: 9px; -webkit-app-region: no-drag; z-index: 993; }
-  .bc-layout-picker button {
+  .bc-layout-picker {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    z-index: 2; -webkit-app-region: no-drag;
+  }
+  .bc-layout-picker button, .bc-layout-menu button {
     display: flex; align-items: center; gap: 7px; cursor: pointer; font: inherit; font-size: 13px;
     border: 0; border-radius: 9px; padding: 8px 12px; color: var(--text1); background: transparent;
   }
   .bc-layout-picker > button {
-    box-sizing: border-box; white-space: nowrap; height: 32px; border-radius: 18px; border: 1px solid var(--line_regular); background: var(--graph_bg_regular);
+    flex-direction: column; justify-content: center; width: 40px; height: 42px;
+    padding: 0; gap: 1px; color: var(--text2); font-size: 10px; line-height: 12px;
   }
-  .bc-layout-picker > button::before { content: "⊞"; font-size: 18px; color: var(--brand_pink); }
-  .bc-layout-picker > button::after { content: "▾"; }
+  .bc-layout-picker svg { color: var(--brand_pink); }
   .bc-layout-menu {
-    position: absolute; right: 0; top: 40px; width: 178px; padding: 6px; border-radius: 14px;
+    position: fixed; z-index: 2147483647; -webkit-app-region: no-drag;
+    box-sizing: border-box; width: min(178px, 100vw - 16px); max-height: calc(100vh - 16px);
+    overflow: auto; padding: 6px; border-radius: 14px;
     background: var(--bg1_float,var(--bg1)); border: 1px solid var(--line_regular); box-shadow: 0 8px 28px #0002;
   }
-  .bc-layout-menu[hidden] { display: none; }
-  .bc-layout-menu button { width: 100%; }
-  .bc-layout-picker button:hover, .bc-layout-menu [aria-pressed=true] { background: var(--brand_pink_thin); color: var(--brand_pink); }
-  .bc-layout-menu [aria-pressed=true]::after { content: "✓"; margin-left: auto; }
-  @media (width < 1060px) {
-    .bc-layout-picker > button { padding-inline: 8px; gap: 3px; }
-    .bc-layout-picker > button::before { display: none; }
+  .bc-layout-menu[hidden], .bc-layout-picker[hidden] { display: none; }
+  .bc-layout-menu button { width: 100%; box-sizing: border-box; }
+  .bc-layout-picker button:is(:hover,[aria-expanded=true]), .bc-layout-menu button:is(:hover,[aria-pressed=true]) {
+    background: var(--brand_pink_thin); color: var(--brand_pink);
   }
+  .bc-layout-menu [aria-pressed=true]::after { content: "✓"; margin-left: auto; }
 `;
 
 function createActions() {
@@ -172,9 +174,20 @@ export function mountLayout(ctx) {
   const menu = document.createElement("div");
   menu.className = "bc-layout-menu";
   picker.append(trigger);
-  picker.append(menu);
+  trigger.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+  const caption = document.createElement("span");
+  trigger.append(caption);
+  function positionMenu() {
+    if (menu.hidden) return;
+    const side = picker.parentNode.getBoundingClientRect();
+    const button = trigger.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(side.right + 8, window.innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(button.top + (button.height - menu.offsetHeight) / 2,
+      window.innerHeight - menu.offsetHeight - 8)) + "px";
+  }
   function toggle(open) {
     menu.hidden = !open;
+    if (open) positionMenu();
     trigger.setAttribute("aria-expanded", String(open));
   }
   trigger.onclick = () => toggle(menu.hidden);
@@ -192,7 +205,7 @@ export function mountLayout(ctx) {
     menu.append(item);
     return { item, mode };
   });
-  const outside = e => { if (!menu.hidden && !picker.contains(e.target)) toggle(false); };
+  const outside = e => { if (!menu.hidden && !picker.contains(e.target) && !menu.contains(e.target)) toggle(false); };
   const escape = e => {
     if (e.key === "Escape" && !menu.hidden) { toggle(false); trigger.focus(); }
   };
@@ -220,10 +233,33 @@ export function mountLayout(ctx) {
       ...document.querySelectorAll(".header_slot .vui_tabs--nav-item"),
       ...(bar?.querySelector(".app_header--center")?.querySelectorAll("*") ?? []),
     ] : [];
-    const next = new Set([host, controls, buttons, ...tabs].filter(Boolean));
+    const side = picker.parentNode;
+    const pages = side?.querySelector(".app_sidebar--pages-wrap");
+    const settings = side?.querySelector(".app_sidebar--settings");
+    const next = new Set([host, controls, buttons, side, pages, settings, ...tabs].filter(Boolean));
     for (const node of observed) if (!next.has(node)) sizes.unobserve?.(node);
     for (const node of next) if (!observed.has(node)) sizes.observe(node);
     observed = next;
+    if (side) {
+      const bounds = visibleRect(side);
+      // 列表容器可能撑满余下空间，以实际可见图标为准。
+      const items = group => Array.from(group?.children ?? [], visibleRect).filter(Boolean);
+      const rows = items(pages);
+      const last = rows.at(-1) ?? visibleRect(pages);
+      const previous = rows.at(-2);
+      const top = last?.bottom;
+      const bottom = items(settings)[0]?.top ?? visibleRect(settings)?.top;
+      if (bounds && top != null && bottom != null) {
+        const center = rect => rect.bottom - rect.height / 2;
+        const target = previous ? 2 * center(last) - center(previous) : top + 21;
+        picker.hidden = target - 21 < top || target + 21 > bottom;
+        const origin = picker.offsetParent?.getBoundingClientRect() ?? bounds;
+        picker.style.left = bounds.left + bounds.width / 2 - origin.left + "px";
+        picker.style.top = target - origin.top + "px";
+        if (picker.hidden) toggle(false);
+      }
+      positionMenu();
+    }
     const row = visibleRect(controls);
     const limit = visibleRect(buttons)?.left;
     if (!root.dataset.bcSearch || !row || limit == null) {
@@ -274,11 +310,17 @@ export function mountLayout(ctx) {
     const feed = /^#\/page\/home(?:\/recommends)?(?:[?#]|$)/.test(location.hash)
       && !settings && document.querySelector(".home_recommends");
     const input = controls?.querySelector(".app_header--right-search");
-    if (feed && input) {
-      if (input.nextElementSibling !== picker) input.after(picker);
+    const side = feed && document.querySelector(".app_sidebar");
+    if (side) {
+      if (picker.parentNode !== side) {
+        toggle(false);
+        side.append(picker);
+        document.body.append(menu);
+      }
     } else if (picker.parentNode) {
       toggle(false);
       picker.remove();
+      menu.remove();
     }
     const active = homePage && !settings && input && (search || "default");
     decor?.sync(active ? input : null);
@@ -304,7 +346,7 @@ export function mountLayout(ctx) {
     const current = Object.hasOwn(homeLayouts, layout) ? layout : "default";
     trigger.title = "排列方式 · " + homeLayouts[current];
     trigger.setAttribute("aria-label", trigger.title);
-    trigger.textContent = ({ default: "默认", "list-1": "单列", "list-2": "双列" })[current] || current.slice(-1) + "列";
+    caption.textContent = ({ default: "默认", "list-1": "单列", "list-2": "双列" })[current] || current.slice(-1) + "列";
     for (const { item, mode } of choices) item.setAttribute("aria-pressed", String(mode === current));
     if (search) root.dataset.bcPill = "";
     else delete root.dataset.bcPill;
@@ -312,11 +354,12 @@ export function mountLayout(ctx) {
     else delete root.dataset.bcHomeLayout;
     sync();
   }
-  const watched = ".app_header--wrapper, .header_slot, .app_settings, .home_recommends";
+  const watched = ".app_header--wrapper, .header_slot, .app_settings, .home_recommends, .app_sidebar, .app_sidebar--pages-wrap, .app_sidebar--settings";
   const observer = new MutationObserver(records => {
     for (const record of records) {
       if (record.target.closest?.(".app_header--wrapper, .header_slot") ||
-          record.target.matches?.(".app_settings, .home_recommends")) return sync();
+          record.target.matches?.(".app_settings, .home_recommends") ||
+          record.target.closest?.(".app_sidebar--pages-wrap, .app_sidebar--settings")) return sync();
       for (const node of [...record.addedNodes, ...record.removedNodes]) {
         if (node.matches?.(watched) || node.querySelector?.(watched)) return sync();
       }
@@ -335,6 +378,7 @@ export function mountLayout(ctx) {
     brand.remove();
     actions.remove();
     picker.remove();
+    menu.remove();
     document.removeEventListener("pointerdown", outside, true);
     document.removeEventListener("keydown", escape);
     delete root.dataset.bcSettings;

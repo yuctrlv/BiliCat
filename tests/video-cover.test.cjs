@@ -4,6 +4,22 @@ const { manager, patchConfig } = require("./helpers.cjs");
 const { page, id, flush } = require("./extension-page.cjs");
 const pic = "https://i1.hdslb.com/bfs/archive/abcdef123.jpg";
 
+test("播放页预览封面时 Esc 关闭弹窗，即使播放器接管原生对话框快捷键", async t => {
+  const { right, items, Event, document } = await page(t,
+    '<div class="app_video--detail"><h1 class="video-title">标题</h1></div>', "player.html");
+  const ugc = { videoData: { View: { pic } } };
+  window.app = { __vue_app__: { _context: { provides: { [Symbol()]: { _s: new Map([["useUgcStore", ugc]]) } } } } };
+  right("h1");
+  items()[0].click();
+  const escape = composing => document.defaultView.dispatchEvent(Object.assign(
+    new Event("keydown", { cancelable: true }), { key: "Escape", isComposing: composing }));
+  escape(true);
+  assert.ok(document.querySelector("dialog img"));
+  escape(false);
+  assert.ok(!document.querySelector("dialog"));
+  assert.ok(escape(false), "关闭后不再接管 Esc");
+});
+
 test("视频卡片从占位图后取原图，预览前不加载，切换开关、暂停和离页不留菜单样式", async t => {
   const { right, items, copied, navigation } = await page(t, '<div class="bili-video-card"><img class="avatar">' +
     '<div class="bili-video-card__cover"><img src="data:,"></div><img class="bili-video-card__cover" src="' +

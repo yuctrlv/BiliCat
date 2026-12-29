@@ -87,6 +87,36 @@ test("只过滤严格短于阈值的投稿，保留等长、小时、未知时�
   assert.equal(document.querySelectorAll("[data-bc-feed], style").length, 0);
 });
 
+test("生产版隐藏卡片后回收为骨架仍保持过滤，组件换成等长投稿后恢复", async t => {
+  const { set, flush } = await setup(t);
+  const [short, ad, paid] = cardsFor(["00:29", "00:08", "05:01"]);
+  const component = (card, fields) => ({
+    el: card.firstElementChild, component: { props: { info: {
+      cardType: "video", goto: "av", duration: 29, bvid: "BV17x411w7KC", ...fields,
+    } } },
+  });
+  const video = component(short);
+  window.app = { _vnode: { component: { subTree: { children: [
+    video, component(ad, { cardType: "flyVideo", goto: "ad", isAd: true }),
+    component(paid, { duration: 301, elec_arc_type: 1 }),
+  ] } } } };
+  set("minimum-duration", 300);
+  set("filter-short", true);
+  await flush();
+  assert.ok(hidden(short));
+  short.firstElementChild.innerHTML = '<div class="bili-video-card__skeleton"></div>';
+  await flush();
+  assert.ok(hidden(short));
+  assert.ok(!hidden(ad));
+  assert.ok(hidden(paid));
+  video.component.props.info = { cardType: "video", goto: "av", duration: 300 };
+  short.firstElementChild.append(document.createElement("div"));
+  await flush();
+  assert.ok(!hidden(short));
+  set("hide-charge", false);
+  assert.ok(!hidden(paid));
+});
+
 test("跨窗播放和清空即时更新已看标记，复用、脱离、关闭和停用后卡片无残留", async t => {
   const { store, flush, set, stop } = await setup(t);
   const key = "bilicat.watched.v1";
@@ -103,7 +133,24 @@ test("跨窗播放和清空即时更新已看标记，复用、脱离、关闭�
   sync(["BV17x411w7KC"]);
   assert.equal(a.getAttribute("data-bc-feed"), "watched");
   assert.ok(!b.hasAttribute("data-bc-feed"));
-  assert.ok([...document.querySelectorAll("style")].some(node => node.textContent.includes("已看")));
+  // linkedom 没有鼠标和焦点状态，用属性提供这两个伪类的匹配结果。
+  const opacity = () => {
+    for (const style of document.querySelectorAll("style")) {
+      for (const rule of style.sheet.cssRules) {
+        if (!rule.style.opacity) continue;
+        const selector = rule.selectorText.replaceAll(":hover", "[data-hover]")
+          .replaceAll(":focus-within", "[data-focus]");
+        if (a.firstElementChild.matches(selector)) return Number(rule.style.opacity);
+      }
+    }
+    return 1;
+  };
+  a.setAttribute("data-focus", "");
+  assert.ok(opacity() > 0 && opacity() < 1);
+  a.setAttribute("data-hover", "");
+  assert.equal(opacity(), 1);
+  a.removeAttribute("data-hover");
+  a.removeAttribute("data-focus");
   set("mark-watched", false);
   assert.equal(document.body.innerHTML, original);
   set("mark-watched", true);

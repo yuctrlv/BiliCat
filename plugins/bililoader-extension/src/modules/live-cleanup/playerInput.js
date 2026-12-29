@@ -37,6 +37,7 @@ module.exports = function playerInput(enabled) {
     #bilicat-live-danmaku input::placeholder { color: rgba(255,255,255,.7); }
     #bilicat-live-danmaku button { flex: none; padding: 0 12px; background: #e95283; cursor: pointer; }
     #bilicat-live-danmaku button:hover { background: #ff6699; }
+    #bilicat-live-danmaku button:disabled { background: #813652; cursor: default; }
     #live-player:has(#bilicat-live-danmaku:is(:hover,:focus-within)) .web-player-controller-wrap {
       visibility: visible !important; opacity: 1 !important;
     }
@@ -61,7 +62,7 @@ module.exports = function playerInput(enabled) {
   }
   function submit() {
     const value = input.value;
-    if (disposed || !slot.isConnected || location.pathname !== room || pending || composing || !value.trim()) return;
+    if (disposed || button.disabled || !slot.isConnected || location.pathname !== room || pending || composing || !value.trim()) return;
     const { field, send } = controls();
     if (!field || field.disabled || field.readOnly || !send || send.disabled) return;
     const proto = field.localName === "textarea" ? win.HTMLTextAreaElement : win.HTMLInputElement;
@@ -147,8 +148,19 @@ module.exports = function playerInput(enabled) {
       && rect.bottom > 0 && rect.top < win.innerHeight;
   }
   // 容器过窄时胶囊会收起，此时仍保留原生全屏输入框。
-  const capsuleSize = win.ResizeObserver && new win.ResizeObserver(([entry]) => {
-    slot.toggleAttribute("data-collapsed", !entry.contentRect.width);
+  const capsule = input.parentElement;
+  const capsuleSize = win.ResizeObserver && new win.ResizeObserver(() => {
+    const bar = slot.closest(".control-area");
+    if (disposed || !bar) return;
+    const { width } = capsule.getBoundingClientRect();
+    slot.toggleAttribute("data-collapsed", !width);
+    if (!width) return;
+    // 左右播控宽度不同，向画面中心移动，但在相邻按钮前保留 8px。
+    const center = rect => rect.left + rect.width / 2;
+    const space = slot.getBoundingClientRect();
+    const delta = center(bar.getBoundingClientRect()) - center(space);
+    const room = Math.max(0, (space.width - width) / 2 - 8);
+    capsule.style.transform = "translateX(" + Math.max(-room, Math.min(room, delta)) + "px)";
   });
   function unmount() {
     capsuleSize?.disconnect();
@@ -180,20 +192,31 @@ module.exports = function playerInput(enabled) {
       watched = panel;
       if (panel) resize?.observe(panel);
     }
-    const chatVisible = field && send && visible(panel, field);
+    // 游客没有原生输入框。只允许本地草稿，登录状态变化时丢弃草稿。
+    const guest = !field && panel?.querySelector(".visitor-hint");
+    const target = guest || (send && field);
+    if (button.disabled !== !!guest) {
+      input.value = "";
+      button.disabled = !!guest;
+      button.textContent = guest ? "仅草稿" : "发送";
+    }
+    const chatVisible = target && visible(panel, target);
     if (chatVisible && (document.fullscreenElement || document.body.classList.contains("fullscreen-fix"))) {
       if (!duplicate.isConnected) document.head.append(duplicate);
     } else duplicate.remove();
-    if (!right || !field || !send || chatVisible) return unmount();
-    input.placeholder = field.getAttribute("placeholder") || "发个弹幕呗~";
-    const limit = field.getAttribute("maxlength");
+    if (!right || !target || chatVisible) return unmount();
+    input.placeholder = guest ? "登录后才能发送弹幕" : field.getAttribute("placeholder") || "发个弹幕呗~";
+    const limit = field?.getAttribute("maxlength") ?? null;
     if (limit === null) input.removeAttribute("maxlength");
     else input.setAttribute("maxlength", limit);
     if (!style.isConnected) document.head.append(style);
     if (slot.parentElement !== right) {
       right.append(slot);
-      slot.toggleAttribute("data-collapsed", input.parentElement.offsetWidth === 0);
-      capsuleSize?.observe(input.parentElement);
+      slot.toggleAttribute("data-collapsed", capsule.offsetWidth === 0);
+      capsuleSize?.disconnect();
+      capsuleSize?.observe(capsule);
+      capsuleSize?.observe(slot);
+      capsuleSize?.observe(right.closest(".control-area"));
     }
   }
   // 忽略弹幕流、进度和时间等高频变化。

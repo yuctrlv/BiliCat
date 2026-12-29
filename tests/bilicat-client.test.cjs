@@ -326,6 +326,12 @@ test("短窗口侧栏给底部入口留出空间，恢复高度后显示完整�
   assert.ok(centers[1] + 17 <= 400);
   resize(362);
   assert.equal(action("top").style.top, "345px");
+  resize(360);
+  const compact = ["refresh", "top"].map(key => action(key));
+  assert.ok(compact.every(Boolean), "可用高度 100px 时三个操作都应可点击");
+  const [refreshY, topY] = compact.map(node => parseFloat(node.style.top));
+  const height = parseFloat(compact[1].style.height);
+  assert.ok(topY - refreshY >= height && topY + height / 2 <= 360);
   resize(270);
   assert.equal(action("refresh"), null);
   assert.equal(action("top"), null);

@@ -23,6 +23,16 @@ const styles = `
     background: transparent; color: var(--text2); font: inherit; font-size: 10px; line-height: 12px;
   }
   .bc-page-action[hidden] { display: none; }
+  /* 1080 × 658 的短窗口里，原生上下两组之间只剩 29px。 */
+  @media (max-height: 810px) {
+    .app_sidebar:has(> .bc-page-action) { padding-block: 12px !important; }
+    .app_sidebar:has(> .bc-page-action) .app_sidebar--pages-wrap > .pages-item:not(:last-child) {
+      margin-bottom: 5px !important;
+    }
+    .app_sidebar:has(> .bc-page-action) .app_sidebar--settings > .settings-item:not(:last-child) {
+      margin-bottom: 4px !important;
+    }
+  }
   .bc-page-action, .bc-layout-picker > button {
     margin: 0; min-width: 0; min-height: 0; box-sizing: border-box; white-space: nowrap; overflow: hidden;
   }
@@ -357,7 +367,8 @@ export function mountLayout(ctx) {
         const stack = [picker, refresh, toTop].filter(node => node.parentNode === side);
         const gap = previous ? Math.max(42, center(last) - center(previous)) : 42;
         const room = bottom - top;
-        const height = room >= stack.length * 42 ? 42 : 34;
+        const height = room >= stack.length * 42 ? 42 :
+          stack.length > 1 && room < stack.length * 34 ? 30 : 34;
         const count = Math.min(stack.length, Math.floor(Math.max(0, room) / height));
         // 正常高度沿用原生行距，空间不足时先压缩间距，再收起放不下的末项。
         const step = Math.min(gap, (bottom - height / 2 - center(last)) / Math.max(1, count),

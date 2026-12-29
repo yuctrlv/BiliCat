@@ -47,7 +47,16 @@ function preview(url, copyFailed) {
   close.textContent = "关闭";
   close.style.cssText = "display:block;margin:0 0 10px auto;color:inherit;background:none;border:none;cursor:pointer";
   const image = document.createElement("img");
+  // 播放器会取消 Esc 的默认行为，不能只等原生 dialog 的 close。
+  const win = dialog.ownerDocument.defaultView;
+  function escape(event) {
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || !dialog.open) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    remove();
+  }
   function remove() {
+    win.removeEventListener("keydown", escape, true);
     close.onclick = dialog.onclick = dialog.onclose = null;
     image.onerror = null;
     image.removeAttribute("src");
@@ -72,6 +81,7 @@ function preview(url, copyFailed) {
   dialog.append(close);
   document.body.append(dialog);
   dialog.showModal();
+  win.addEventListener("keydown", escape, true);
   if (copyFailed) fallback("无法访问剪贴板，请手动复制封面链接");
   else {
     image.alt = "视频封面";

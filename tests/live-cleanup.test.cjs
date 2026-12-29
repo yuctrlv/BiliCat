@@ -275,6 +275,58 @@ async function playerRoom(t, main = false) {
   return { ...state, aside, native, send, box, tick, fire };
 }
 
+test("左右播控宽度不同仍按画面居中，空间不足时给清晰度按钮留边", async t => {
+  const { aside, box, tick, document } = await playerRoom(t);
+  const win = document.defaultView;
+  const resize = win.ResizeObserver;
+  t.after(() => { win.ResizeObserver = resize; });
+  const observers = new Map();
+  win.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; }
+    observe(target) { observers.set(target, this.cb); }
+    disconnect() { for (const [n, cb] of observers) if (cb === this.cb) observers.delete(n); }
+  };
+  patchConfig(id, { "live-player-danmaku-input": false });
+  aside.setAttribute("style", "display:none");
+  patchConfig(id, { "live-player-danmaku-input": true });
+  await tick();
+  const capsule = box().parentElement;
+  const slot = capsule.parentElement;
+  const bar = document.querySelector(".control-area");
+  bar.getBoundingClientRect = () => ({ left: 0, width: 1120 });
+  slot.getBoundingClientRect = () => ({ left: 170, width: 654 });
+  capsule.getBoundingClientRect = () => ({ width: 380 });
+  const measure = () => observers.get(capsule)([{ target: capsule, contentRect: { width: 380 } }]);
+  measure();
+  assert.equal(capsule.style.transform, "translateX(63px)");
+  slot.getBoundingClientRect = () => ({ left: 170, width: 420 });
+  measure();
+  assert.equal(capsule.style.transform, "translateX(12px)");
+});
+
+test("游客收起聊天栏可编辑本地草稿，禁用发送，登录后不带入旧草稿", async t => {
+  const { aside, native, send, box, tick, fire, document } = await playerRoom(t);
+  const hint = document.createElement("div");
+  hint.className = "visitor-hint";
+  native.replaceWith(hint);
+  aside.setAttribute("style", "display:none");
+  await tick();
+  const draft = box();
+  assert.ok(draft);
+  assert.ok(document.querySelector("#bilicat-live-danmaku button").disabled);
+  send.addEventListener("click", () => assert.fail("游客不能发送"));
+  draft.value = "本地草稿";
+  fire(draft, "keydown", { key: "Enter" });
+  assert.equal(draft.value, "本地草稿");
+  fire(draft, "keydown", { key: "Escape" });
+  assert.equal(draft.value, "");
+  draft.value = "仍未发送";
+  hint.replaceWith(native);
+  await tick();
+  assert.equal(box().value, "");
+  assert.ok(!document.querySelector("#bilicat-live-danmaku button").disabled);
+});
+
 test("同页换直播间不带走旧草稿，原生输入区整块卸载后不残留播控框", async t => {
   const { aside, box, frame, wc, tick, document } = await playerRoom(t);
   aside.setAttribute("style", "display:none");

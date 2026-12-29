@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="206" viewBox="0 0 760 206" role="img" aria-labelledby="title">
+  <title id="title">BiliCat 哔哩猫</title>
+  <defs>
+    <linearGradient id="paper" x2="1" y2="1">
+      <stop stop-color="#fff4f8"/><stop offset=".56" stop-color="#ffe6f0"/><stop offset="1" stop-color="#edeaff"/>
+    </linearGradient>
+    <linearGradient id="pink" x2=".35" y2="1">
+      <stop stop-color="#ffa1b4"/><stop offset=".53" stop-color="#fb7299"/><stop offset="1" stop-color="#ed467e"/>
+    </linearGradient>
+    <path id="glint" d="M0-14Q1-1 11 0Q1 1 0 14Q-1 1-11 0Q-1-1 0-14"/>
+  </defs>
+  <rect x="1" y="1" width="758" height="204" rx="52" fill="url(#paper)" stroke="#ffd7e7" stroke-width="2"/>
+  <g transform="translate(32 0)">
+  <g fill="#fff">
+    <circle cx="159" cy="103" r="89" opacity=".61"/>
+    <use href="#glint" x="683" y="68"/><use href="#glint" x="63" y="143"/>
+  </g>
+  <g fill="#fb7299">
+    <use href="#glint" x="74" y="58"/><use href="#glint" x="651" y="141"/>
+    <circle cx="693" cy="114" r="4"/><circle cx="248" cy="53" r="4"/>
+  </g>
+  <g transform="translate(159 106)">
+    <ellipse cy="65" rx="60" ry="7" fill="#f1bbd1" opacity=".56"/>
+    <path fill="url(#pink)" stroke="#fff" stroke-width="5" d="M-68-26L-72-61Q-73-79-56-71L-20-49H20L56-71Q73-79 72-61L68-26Q77-18 77 0V24Q77 59 40 59H-40Q-77 59-77 24V0Q-77-18-68-26Z"/>
+    <path fill="#ffe2ec" d="M-59-57L-36-43-57-38ZM59-57 36-43 57-38Z"/>
+    <rect x="-61" y="-32" width="122" height="75" rx="26" fill="#fffafc"/>
+    <g stroke="#382742" stroke-linecap="round" fill="none">
+      <path d="M-28-5v13M28-5v13" stroke-width="10"/>
+      <path d="M-13 13q6 10 13 0 7 10 13 0" stroke-width="5"/>
+    </g>
+    <path d="M-44 17h11m66 0h11" stroke="#ffa4ba" stroke-width="7" stroke-linecap="round"/>
+    <path d="M-7 3Q0 1 7 3Q0 15-7 3" fill="#f66e98"/>
+  </g>
+  <g fill="none" stroke="#352942" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" transform="translate(282 62)">
+    <path d="M0 72V6H23C50 6 50 38 23 38H0 25C55 38 55 72 25 72ZM67 29V72M93 6V72M119 29V72"/>
+    <path d="M189 17C163-10 129 18 145 57Q161 86 190 63M244 30V72M244 51a20 22 0 1 0 0 .1M271 13V58Q271 75 289 71M261 30H288"/>
+    <path d="M67 7h.1M119 7h.1" stroke="#fb7299" stroke-width="16"/>
+  </g>
+  <text x="427" y="177" fill="#b73967" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="26" font-weight="700" letter-spacing="12">哔哩猫</text>
+  </g>
+</svg>

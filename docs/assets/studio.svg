@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="464" viewBox="0 0 1200 464">
+  <title>BiliCat · 猫猫侧栏图标与「星夜守望」开屏</title>
+  <defs>
+    <linearGradient id="canvas" x2="1" y2=".65"><stop stop-color="#ffdeea"/><stop offset="1" stop-color="#b1bfe9"/></linearGradient>
+    <clipPath id="frame"><rect x="508" y="24" width="668" height="416" rx="28"/></clipPath>
+  </defs>
+  <rect width="1200" height="464" rx="46" fill="url(#canvas)"/>
+  <rect x="24" y="24" width="456" height="416" rx="28" fill="#fffbfd"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-weight="700">
+    <text x="51" y="84" font-size="34" fill="#342b49">BiliCat</text>
+    <text x="449" y="81" text-anchor="end" font-size="18" letter-spacing="3" fill="#785475">ICON STUDIO</text>
+  </g>
+  <!-- plugins/bilicat-icon-studio/src/packs.js · artwork.bilicat -->
+    <g transform="translate(49 117)"><rect width="88" height="88" rx="25" fill="#dc4b7b" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#dc4b7b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13 7 10.5V4l4 3 3-2 3 2 4-3v6.5l3 2.5"/><path d="M7.5 10.8V22a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10.8"/><path d="M11.6 17.6c.8.9 1.6.9 2.4 0 .8.9 1.6.9 2.4 0"/></g></g>
+    <g transform="translate(153 117)"><rect width="88" height="88" rx="25" fill="#dc4b7b" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#dc4b7b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5 16.7 10l6.1.9-4.4 4.3 1 6.1L14 18.4l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L14 4.5Z"/><circle cx="14" cy="13.5" r="1.3" fill="#dc4b7b" stroke="none"/></g></g>
+    <g transform="translate(257 117)"><rect width="88" height="88" rx="25" fill="#dc4b7b" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#dc4b7b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9 6 5l4.2 2.4h7.6L22 5l-1 4"/><rect x="5" y="8" width="18" height="14.5" rx="4.5"/><path d="M9.5 15.2c1.2-2.2 2.8-2.2 4 0s2.8 2.2 4.5-.6"/></g></g>
+    <g transform="translate(361 117)"><rect width="88" height="88" rx="25" fill="#dc4b7b" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#dc4b7b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 8.6 8.8 5.4l3 1.8h4.4l3-1.8-.8 3.2"/><circle cx="14" cy="11.5" r="4.3"/><path d="M6.5 23c1.1-3.8 4-5.7 7.5-5.7s6.4 1.9 7.5 5.7"/></g></g>
+    <g transform="translate(49 221)"><rect width="88" height="88" rx="25" fill="#715ab7" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#715ab7" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V4q0-2 2-1l5 4h6l5-4q2-1 2 1v8"/><rect x="3" y="7" width="22" height="16" rx="5"/><path d="m4 10 8 6q2 1.5 4 0l8-6M6 21l4-3m8 0 4 3"/></g></g>
+    <g transform="translate(153 221)"><rect width="88" height="88" rx="25" fill="#715ab7" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#715ab7" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 10.5 5.6 5.5l5.1 3h6.6l5.1-3-1.2 5"/><rect x="4.5" y="9.2" width="19" height="14" rx="5"/><circle cx="10.8" cy="15.8" r="1.2" fill="#715ab7" stroke="none"/><circle cx="17.2" cy="15.8" r="1.2" fill="#715ab7" stroke="none"/><path d="M12 18.8c.6.8 1.4.8 2 0 .6.8 1.4.8 2 0"/></g></g>
+    <g transform="translate(257 221)"><rect width="88" height="88" rx="25" fill="#715ab7" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#715ab7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4 9 9 5 8a10 10 0 1 0 18 10Q12 19 13 4Z"/><path d="M8 14v1m4 1v1M20 4v6m-3-3h6"/></g></g>
+    <g transform="translate(361 221)"><rect width="88" height="88" rx="25" fill="#715ab7" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#715ab7" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12.2 5.3a2 2 0 0 1 3.6 0l.5 1.1a2 2 0 0 0 2.5 1l1.2-.4a2 2 0 0 1 2.5 2.5l-.4 1.2a2 2 0 0 0 1 2.5l1.1.5a2 2 0 0 1 0 3.6l-1.1.5a2 2 0 0 0-1 2.5l.4 1.2a2 2 0 0 1-2.5 2.5l-1.2-.4a2 2 0 0 0-2.5 1l-.5 1.1a2 2 0 0 1-3.6 0l-.5-1.1a2 2 0 0 0-2.5-1l-1.2.4a2 2 0 0 1-2.5-2.5l.4-1.2a2 2 0 0 0-1-2.5l-1.1-.5a2 2 0 0 1 0-3.6l1.1-.5a2 2 0 0 0 1-2.5l-.4-1.2a2 2 0 0 1 2.5-2.5l1.2.4a2 2 0 0 0 2.5-1l.5-1.1Z"/><circle cx="14" cy="14" r="3.2"/></g></g>
+    <g transform="translate(49 325)"><rect width="88" height="88" rx="25" fill="#346ba3" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#346ba3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="14" r="10"/><path d="M14 7v6l4 2M10 15v5l4-2.5Z"/></g></g>
+    <g transform="translate(153 325)"><rect width="88" height="88" rx="25" fill="#346ba3" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#346ba3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 3.5 3.4 6.7 7.3 1.1-5.3 5.2 1.3 7.3-6.7-3.5-6.7 3.5 1.3-7.3-5.3-5.2 7.3-1.1Z"/></g></g>
+    <g transform="translate(257 325)"><rect width="88" height="88" rx="25" fill="#346ba3" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#346ba3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v6h6M4 12a10 10 0 1 1 2 8M14 8v6l4 3"/></g></g>
+    <g transform="translate(361 325)"><rect width="88" height="88" rx="25" fill="#346ba3" fill-opacity=".085"/><g transform="translate(16 16) scale(2)" fill="none" stroke="#346ba3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v13m-5-5 5 5 5-5M5 16v5q0 2 2 2h14q2 0 2-2v-5"/></g></g>
+  <!-- plugins/bilicat-icon-studio/assets/splash-default.svg -->
+  <g clip-path="url(#frame)">
+    <g transform="translate(508 23) scale(.4175)">
+  <title>星夜守望 · BiliCat</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#090f20"/><stop offset=".44" stop-color="#1a2c49"/>
+      <stop offset=".69" stop-color="#536484"/><stop offset=".83" stop-color="#997e91"/><stop offset="1" stop-color="#172139"/>
+    </linearGradient>
+    <radialGradient id="mist">
+      <stop stop-color="#f9d1ab" stop-opacity=".28"/><stop offset=".36" stop-color="#d8c9cf" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#8cbfea" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fur" x2="1" y2=".1">
+      <stop stop-color="#111b32"/><stop offset=".55" stop-color="#1a2640"/><stop offset=".88" stop-color="#34405b"/><stop offset="1" stop-color="#af93a1"/>
+    </linearGradient>
+    <linearGradient id="silk" x2="1" y2=".4">
+      <stop stop-color="#763e61"/><stop offset=".5" stop-color="#c26480"/><stop offset="1" stop-color="#f9b397"/>
+    </linearGradient>
+    <linearGradient id="trail"><stop stop-color="#f8daba" stop-opacity="0"/><stop offset="1" stop-color="#fff7dc"/></linearGradient>
+    <path id="spark" d="M0-11Q1-1 8 0Q1 1 0 11Q-1 1-8 0Q-1-1 0-11" fill="#fff1da"/>
+    <pattern id="dust" patternUnits="userSpaceOnUse" width="347" height="257">
+      <path fill="none" stroke="#e1efff" stroke-linecap="round" stroke-width="1.6" d="M12 43h.1M131 125h.1M275 19h.1M48 168h.1M302 234h.1M85 67h.1M228 122h.1M182 234h.1M145 93h.1M235 198h.1M270 46h.1M89 188h.1M15 221h.1"/>
+      <path fill="none" stroke="#b0c8f4" stroke-linecap="round" d="M7 60h.1M167 2h.1M193 51h.1M17 152h.1M259 198h.1M25 184h.1M333 41h.1M64 129h.1M208 167h.1M287 143h.1M63 41h.1M273 220h.1M85 92h.1M152 186h.1M225 244h.1M289 93h.1M155 158h.1M177 95h.1M9 90h.1"/>
+    </pattern>
+    <path id="pine" d="M0 0l-7 34 4-2-13 27 8-4-17 32 12-6-20 36 15-5-22 37 37-10v31h6v-31l37 10-22-37 15 5-20-36 12 6-17-32 8 4L3 32l4 2Z"/>
+    <g id="wood">
+      <use xlink:href="#pine" transform="translate(0 64) scale(.65)"/><use xlink:href="#pine" x="40"/>
+      <use xlink:href="#pine" transform="translate(76 53) scale(.7)"/><use xlink:href="#pine" transform="translate(100 82) scale(.55)"/>
+      <use xlink:href="#pine" transform="translate(121 43) scale(.82)"/><use xlink:href="#pine" transform="translate(158 78) scale(.62)"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1600V1000H0Z"/>
+  <circle cx="918" cy="355" r="355" fill="url(#mist)"/>
+  <path fill="url(#dust)" opacity=".78" d="M0 0H1600V705H0Z"/>
+  <path transform="rotate(-21 800 400) scale(.72)" fill="url(#dust)" opacity=".55" d="M-500-500H2700V1300H-500Z"/>
+  <g fill="#f9e3c8">
+    <circle cx="439" cy="380" r="2"/><circle cx="795" cy="322" r="2.3"/><circle cx="722" cy="261" r="1.5"/>
+    <circle cx="1183" cy="456" r="2"/><circle cx="1025" cy="188" r="2"/><circle cx="1303" cy="350" r="1.6"/>
+    <circle cx="534" cy="296" r="1.7"/><circle cx="615" cy="452" r="1.9"/><circle cx="1061" cy="483" r="2"/>
+  </g>
+  <path d="m439 380 95-84 81 156m568 4 120-106 66 34" fill="none" stroke="#bad7f6" stroke-opacity=".15"/>
+  <use xlink:href="#spark" x="534" y="296"/><use xlink:href="#spark" x="1183" y="456"/>
+  <use xlink:href="#spark" transform="translate(795 322) scale(.7)"/><use xlink:href="#spark" x="278" y="153"/>
+  <use xlink:href="#spark" x="1280" y="178"/><use xlink:href="#spark" transform="translate(993 370) scale(.55)"/>
+  <g transform="translate(1080 299) rotate(-28)">
+    <path d="M220 0 0-1.3 0 1.3Z" fill="url(#trail)" transform="translate(220 0) scale(-1 1)"/>
+    <use xlink:href="#spark" transform="translate(220 0) scale(.55)"/>
+  </g>
+  <g transform="translate(925 347)">
+    <circle r="156" fill="url(#mist)"/>
+    <path fill="#fff1ce" d="M6-70A70 70 0 1 0 69 12A62 62 0 0 1 6-70Z"/>
+    <use xlink:href="#spark" x="42" y="-27"/>
+  </g>
+  <path fill="#f9d9c9" opacity=".12" d="M0 496q104 0 223 30l271 10-494 3Zm1600-34-179 18-115 28-221 12 515-4ZM562 593l110-10 315 7Z"/>
+  <path fill="#374967" d="m0 539 130 64 88-29 101 51 92-10 98 30 95-20 146 45 178-22 110-47 43 6 97-50 135 52 136-76 151 12v455H0Z"/>
+  <path fill="#293956" d="m0 519 127 89 67-6 114 66 91-7 96 28 180-13 134 51 223-63 83 17 133-50 89 12 263-120v477H0Z"/>
+  <g fill="#192842">
+    <use xlink:href="#wood" transform="translate(0 520)"/><use xlink:href="#wood" transform="translate(167 618) scale(.7)"/>
+    <use xlink:href="#wood" transform="translate(1310 610) scale(.8)"/><use xlink:href="#wood" transform="translate(1440 509)"/>
+    <path d="M0 610Q290 706 541 718T1039 731Q1450 648 1600 590V1000H0Z"/>
+  </g>
+  <path fill="#0c1426" d="M0 741Q195 841 464 755T938 721Q1330 831 1600 724V1000H0Z"/>
+  <g fill="#0c1426">
+    <use xlink:href="#wood" transform="translate(-35 441) scale(2.25)"/><use xlink:href="#wood" transform="translate(1640 425) scale(-2.35 2.35)"/>
+    <use xlink:href="#wood" transform="translate(330 645) scale(.8)"/><use xlink:href="#wood" transform="translate(1276 645) scale(-.8 .8)"/>
+  </g>
+  <g transform="translate(759 570)">
+    <ellipse cy="132" rx="145" ry="12" fill="#080f1e"/>
+    <path fill="url(#fur)" stroke="#b5b4c9" stroke-width="1.6" d="M-63 123Q-83 109-65 68L-46 11-62 16-54 2Q-87-12-74-57L-78-111Q-78-120-68-113L-31-86Q-5-95 26-85L61-115Q70-122 69-110L67-59Q82-22 55 3L63 13 48 12Q48 36 65 75Q79 115 57 125Q-8 135-63 123Z"/>
+    <path fill="#d4a2a0" d="m-71-103 23 21-18 11Zm131 0L41-83l17 10Z"/>
+    <path fill="#121b31" opacity=".72" d="m-29-85 12 26 2-29 11 32 8-32 5 27 12-23Q0-92-29-85M-71 70l44 9-42 2 34 14-40-5Z"/>
+    <path stroke="#fff1cb" stroke-width="2.5" fill="none" d="M29-85 62-115Q70-121 69-106L67-59Q79-23 55 2M50 22Q53 48 67 78"/>
+    <path stroke="#a1acc9" fill="none" d="m56-12 45-12M55-7l44 3M-61-14l-43-8m42 14-37 5"/>
+    <path fill="url(#silk)" d="M-38 14C-95 36-103-10-159 4Q-192 16-217-4L-204 18-230 25C-159 49-155 3-105 31Q-71 51-38 29Z"/>
+    <path fill="#a45772" d="M-49 19Q-80 16-105 51T-167 72L-146 91Q-110 92-89 62T-42 31Z"/>
+    <path fill="url(#silk)" d="M-53 8Q0 26 53 7L54 27Q6 46-56 28Z"/>
+    <path stroke="#ffd59e" stroke-width="2" fill="none" d="M-53 13Q0 31 53 12"/>
+    <use xlink:href="#spark" transform="translate(16 28) scale(.56)"/>
+    <path d="M-43 106C-128 103-137 154-204 135S-293 68-250 62Q-225 60-222 81" fill="none" stroke="#25314b" stroke-width="27" stroke-linecap="round"/>
+    <path d="M-47 93C-130 94-138 140-199 122S-268 79-248 75Q-240 74-237 82" fill="none" stroke="#72809e" stroke-width="2"/>
+    <path d="M-269 69Q-261 47-243 49Q-216 49-209 79C-207 96-232 100-236 83Q-241 68-252 77Z" fill="#edcfbf"/>
+  </g>
+  <path d="M458 740Q544 700 636 705m180-2q69-9 158 29m-79-18 144 33" fill="none" stroke="#6b7792" stroke-width="2" opacity=".48"/>
+    </g>
+  </g>
+</svg>

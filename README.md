@@ -1,67 +1,81 @@
-# [BiliCat 哔哩猫](https://github.com/yuctrlv/BiliCat)
+<p align="center">
+  <img src="docs/assets/bilicat.svg" width="570" alt="BiliCat 哔哩猫">
+</p>
+<p align="center"><strong>给哔哩哔哩 Windows 客户端换上猫耳，留更多空间给视频。</strong></p>
+<p align="center">
+  <a href="https://github.com/yuctrlv/BiliCat/releases"><img src="docs/assets/release.svg" alt="下载 Releases"></a>
+  <a href="LICENSE"><img src="docs/assets/license.svg" alt="许可证 GPLv3"></a>
+  <a href="#windows-三步安装"><img src="docs/assets/windows.svg" alt="Windows PC 安装指南"></a>
+  <a href="https://github.com/yuctrlv/BiliCat/actions/workflows/tests.yml"><img src="docs/assets/tests.svg" alt="查看 Tests 运行记录"></a>
+</p>
 
-BiliCat 基于 BiliLoader 改版，沿用原插件接口与配置目录，采用 [GPLv3](LICENSE)。上游 MIT 署名见 [第三方声明](THIRD_PARTY_NOTICES.md)。更新包见 [GitHub Releases](https://github.com/yuctrlv/BiliCat/releases)。
+## 图标套件与主题预览
 
-BiliLoader 是一款为哔哩哔哩 PC 客户端实现的插件加载器。
+![BiliCat 的 12 枚侧栏图标，以及围着粉色围巾的小猫仰望月亮的「星夜守望」开屏图](docs/assets/studio.svg)
 
-纯个人兴趣项目，仅供学习交流使用。同时该项目处于早期开发阶段，部分接口随时可能会变更。
+打开 **设置 → BiliCat → 图标与外观工坊**，试试猫耳首页、猫咪信封和月亮图标。想留住开屏里的那片星空？在背景预设中选「星空猫夜」，再用「明暗遮罩」调到文字清晰可读。
 
-## 功能
+## Windows 三步安装
 
-- 插件管理
-- 过滤广告 / 推广视频
-- 过滤播放器右侧广告
-- 视频高级过滤
-- 图片浏览增强（动态 / 视频评论）
-- 自定义视频 / 直播 CDN 线路
-- 隐身进入直播间
-- 多账号切换
-- 解锁同时下载数量
-- 自定义客户端休眠时间
-- 禁用客户端自动更新
-- 精简页面功能
-- 显示 AV 号
-- 去除分享链接跟踪参数
+先装好哔哩哔哩 PC 客户端。安装 BiliCat 无需另装 Node.js。
 
-## 哔哩猫趣味工坊
+1. **下载压缩包**　打开 [BiliCat 发布页](https://github.com/yuctrlv/BiliCat/releases)，展开目标版本的 **Assets**，下载 `BiliLoader-v版本号.zip`。为兼容自动更新，文件名沿用 BiliLoader。跳过 GitHub 自动生成的 `Source code`。
+2. **完整解压**　解压到准备长期保留的文件夹，双击里面的 **`BiliCat安装器.exe`**。保留同目录下的脚本和插件，客户端启动时还会用到它们。
+3. **一键安装**　核对哔哩哔哩的安装目录，未识别时点「浏览…」手动选择。点 **「一键安装 / 更新」**，启动客户端，在设置里找到 **BiliCat** 即可。
 
-在设置 → BiliCat → 哔哩猫趣味工坊中管理账号经验看板、灰色箭头、合集切集、陪伴时长和提醒。切集接管默认关闭。陪伴时长只计算处于前台的主窗口或播放窗口，清零会重置称号。经验看板仅查询官方接口，不代做任务。
+> **无损卸载**　重新打开同一个安装器，核对目录，点 **「一键卸载还原」**。安装器会用匹配的原版备份还原客户端，保留个人配置和本地素材。若提示备份不匹配，请保留现有文件，使用官方安装包恢复客户端。请先还原，再移走解压目录。
 
-评论认亲与自动上报分别开关，默认关闭。可只填好友 UID，也可使用 [Cloudflare 部署指南](server/cloudflare-worker/README.md) 自建公开名单。参与后，服务会收到当前账号的公开 UID 和称号。关闭上报不会删除已发布的记录。
+## 按你的习惯看视频
 
-## 安装方法
+| 功能 | 可以做什么 |
+| --- | --- |
+| **BiliCat UI 与外观工坊** | 自选侧栏图标、品牌标志、开屏、字体和背景，调整圆角与界面密度，也可以导入或分享主题。 |
+| **广告过滤与直播间精简** | 过滤推荐流推广和播放器右侧广告，单独隐藏直播送礼栏、活动挂件、榜单和小橙车弹窗。 |
+| **弹幕增强过滤** | 为单个视频或全局添加关键词、正则表达式，过滤短时间内重复刷屏的弹幕。 |
+| **快捷键管理中心** | 逐项修改或禁用播放、弹幕和互动快捷键，给常用操作留出顺手的按键。 |
+| **经验面板与猫猫陪伴** | 在趣味工坊查看账号经验、陪伴时长和猫友称号，设置休息提醒。经验面板只查询进度，不代做任务。 |
 
-将 BiliCat 解压到固定目录并保留。Windows 双击 `BiliCat安装器.exe`，核对目录后选择安装或还原。请保留同目录的脚本和插件，也可使用 `setup.cmd` 安装。双击 `uninstall.cmd` 可从匹配的原版备份还原，个人配置和本地素材会保留。其他平台请先完全退出客户端。安装脚本会自动查找客户端，使用客户端自带的运行环境离线安装。
+还可以切换账号、放大查看评论图片、选择视频与直播 CDN 线路，或在插件管理中按需停用功能。
 
-| 平台 | 在 BiliLoader 目录中安装 | 安装后启动 |
+<details>
+<summary>陪伴计时、评论认亲与隐私</summary>
+
+陪伴时长只统计前台的主窗口或播放窗口，清零会重置称号。评论认亲和自动上报分别控制，默认均关闭。可以只填好友 UID，也可以按 [Cloudflare 部署指南](server/cloudflare-worker/README.md) 自建公开名单。开启上报后，服务会收到当前账号的公开 UID 和称号。关闭上报不会删除已发布的记录。
+
+</details>
+
+<details>
+<summary>数据目录、更新与其他平台</summary>
+
+Windows 默认数据目录为 `%APPDATA%\BiliLoader`，Linux 和 macOS 为 `~/.config/BiliLoader`。可用环境变量 `BILILOADER_PROFILE` 自定义路径。备份时请保留 `config.json`、插件数据 `data/` 和用户插件 `plugins/`。同 ID 的用户插件优先于内置插件。
+
+Windows 也可双击 `setup.cmd` 安装或 `uninstall.cmd` 还原。客户端内置更新后会自动恢复注入，使用独立安装包覆盖安装后请重新运行安装器。
+
+其他平台请先完全退出客户端，再在解压目录执行命令。
+
+| 平台 | 安装命令 | 启动入口 |
 | --- | --- | --- |
-| Windows | 双击 `setup.cmd`，也可将客户端目录或 `哔哩哔哩.exe` 拖到脚本上 | 原来的哔哩哔哩快捷方式 |
-| Linux（msojocs/bilibili-linux 解压版） | `sh setup.sh`，或 `sh setup.sh "/路径/到/bilibili"` 指定含 `app` 和 `electron` 的目录 | 应用菜单中的「哔哩哔哩 (BiliLoader)」 |
-| macOS（实验性） | `sh setup.sh`，或 `sh setup.sh "/Applications/哔哩哔哩.app"` | 本地签名的副本 `~/Applications/哔哩哔哩 (BiliLoader).app` |
+| Linux（msojocs/bilibili-linux 解压版） | `sh setup.sh "/路径/到/bilibili"`，选择含 `app` 和 `electron` 的目录 | 应用菜单中的「哔哩哔哩 (BiliLoader)」 |
+| macOS（实验性） | `sh setup.sh "/Applications/哔哩哔哩.app"` | 本地签名副本 `~/Applications/哔哩哔哩 (BiliLoader).app` |
 
-启动后在设置中查看 BiliLoader 标签页。已安装 Node.js 的用户也可以运行 `npm run setup`，或用 `npm run setup -- --app "客户端路径"` 指定安装位置。
+移动 Linux 客户端或更新 macOS 原版后，请重新执行安装命令。
 
-Windows 通过客户端内置更新器安装新版后会自动恢复注入。独立安装包覆盖安装或 macOS 原版更新后，请重新运行安装脚本。Linux 移植版的启动入口直接加载原目录中的客户端，移动客户端后请重新运行脚本。
+</details>
 
-## 数据目录
+## 开发与测试
 
-BiliLoader 的用户数据目录：
+从源码开发时，建议使用 **Node.js 24**。在仓库根目录依次运行以下命令。
 
-- Windows: `%APPDATA%\BiliLoader`
-- Linux / macOS: `~/.config/BiliLoader`
-
-修改环境变量 `BILILOADER_PROFILE` 可以自定义数据目录。
-
-```text
-%APPDATA%\BiliLoader/
-    ├─plugins/              // 用户插件目录
-    ├─data/                 // 插件数据目录
-    └─config.json           // BiliLoader 配置文件
+```bash
+npm ci --ignore-scripts
+node --test tests/*.test.cjs
+node scripts/pack-release.mjs --check-only
 ```
 
-> 内置插件位于代码目录的 `plugins/` 下，用户插件放在数据目录的 `plugins/` 下。同 ID 的用户插件会覆盖内置插件。
+最后一条命令会核对版本和安装器，检查脚本语法并重新运行测试，不生成压缩包。需要本地打包时去掉 `--check-only`，产物位于 `dist/`。
 
-## 插件开发
+<details>
+<summary>插件开发示例与接口</summary>
 
 插件目录结构：
 
@@ -119,8 +133,8 @@ export function onSettingsPageLoaded(view, { config }) {
 }
 ```
 
-## 特别鸣谢
+</details>
 
-感谢 [JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader) 以 MIT 协议开源原项目，BiliCat 在此基础上开发。
+## 许可与致谢
 
-[LiteLoaderQQNT](https://github.com/LiteLoaderQQNT/LiteLoaderQQNT) - 该项目受到了 LiteLoaderQQNT 的启发，感谢他们的开源工作。
+BiliCat 哔哩猫采用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）。感谢上游 [JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader) 以 MIT 协议开放源码。原始版权声明和许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。感谢 [LiteLoaderQQNT](https://github.com/LiteLoaderQQNT/LiteLoaderQQNT) 带来的灵感。

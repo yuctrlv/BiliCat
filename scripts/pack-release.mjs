@@ -220,7 +220,7 @@ function main() {
 
   try {
     writeReleasePackageJson(path.join(releaseDir, "package.json"));
-    for (const file of [installer, "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "setup.cmd", "uninstall.cmd", "setup.sh"]) {
+    for (const file of [installer, "README.md", "docs/assets", "LICENSE", "THIRD_PARTY_NOTICES.md", "setup.cmd", "uninstall.cmd", "setup.sh"]) {
       copyFiltered(path.join(ROOT, file), path.join(releaseDir, file));
     }
     if (process.platform !== "win32") {

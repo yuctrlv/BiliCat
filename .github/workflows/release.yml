@@ -15,7 +15,9 @@ permissions: {}
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    if: github.event.deleted != true
+    runs-on: windows-latest
+    concurrency: release-${{ inputs.tag || github.ref_name }}
     permissions:
       contents: write
     steps:
@@ -43,48 +45,64 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ steps.meta.outputs.tag }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 20
-
-      - name: Install test dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Pack and verify release archive
+      - name: Checkout SHA-256 repository
         shell: bash
         env:
           TAG: ${{ steps.meta.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          chmod +x setup.sh
-          node scripts/pack-release.mjs --tag "$TAG"
-          (cd dist && sha256sum -c SHA256SUMS.txt)
-          unzip -t "dist/BiliLoader-${TAG}.zip" > /dev/null
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            fetch --depth=1 --no-tags origin "refs/tags/$TAG"
+          git checkout --detach FETCH_HEAD
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+
+      - name: Pack and verify release archive
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          node scripts/pack-release.mjs --tag "$env:TAG"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $name = "BiliLoader-$env:TAG.zip"
+          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content dist/SHA256SUMS.txt -Raw).Trim() -cne "$hash  $name") { throw "Checksum mismatch" }
+          7z t "dist/$name"
 
       - name: Publish GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.meta.outputs.tag }}
           IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="dist/BiliLoader-${TAG}.zip"
-          SUMS_FILE="dist/SHA256SUMS.txt"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_FILE" "$SUMS_FILE" --clobber
-          else
-            ARGS=(--title "BiliLoader ${TAG}" --generate-notes)
-            if [ "$IS_PRERELEASE" = "true" ]; then
-              ARGS+=(--prerelease)
+          files=("dist/BiliLoader-${TAG}.zip" dist/SHA256SUMS.txt)
+          if release=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.immutable // false' 2>gh-error.log); then
+            if [[ "$release" == true ]]; then
+              echo "::notice::Release $TAG is immutable. Keeping its published assets."
+            else
+              gh release upload "$TAG" "${files[@]}" --clobber
             fi
-            gh release create "$TAG" "$ZIP_FILE" "$SUMS_FILE" "${ARGS[@]}"
+          elif grep -q 'HTTP 404' gh-error.log; then
+            args=(--verify-tag --title "BiliCat $TAG" --generate-notes)
+            if [[ "$IS_PRERELEASE" == true ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$TAG" "${files[@]}" "${args[@]}"
+          else
+            cat gh-error.log >&2
+            exit 1
           fi

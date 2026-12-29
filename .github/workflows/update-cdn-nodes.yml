@@ -7,21 +7,37 @@ on:
 
 jobs:
   update:
+    if: github.ref_type == 'branch'
+    concurrency: cdn-${{ github.ref }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - name: Checkout SHA-256 repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            fetch --depth=1 --no-tags origin "$GITHUB_REF"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 20
+          node-version: 24
+          package-manager-cache: false
 
       - name: Scrape CDN nodes
         run: node scripts/update-cdn-nodes.mjs
 
       - name: Commit if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           if git diff --quiet plugins/bililoader-extension/assets/cdn-nodes.json; then
@@ -29,5 +45,5 @@ jobs:
           else
             git add plugins/bililoader-extension/assets/cdn-nodes.json
             git commit -m "chore: update CDN node snapshot"
-            git push
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:$GITHUB_REF"
           fi

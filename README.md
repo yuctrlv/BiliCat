@@ -1,140 +1,99 @@
+<div align="center">
+
+<img src="docs/assets/avatar.jpg" width="128" height="128" alt="BiliCat" />
+
+# BiliCat
+
+**让 bilibili 更符合你的心意**
+
 <p align="center">
-  <img src="docs/assets/bilicat.svg" width="570" alt="BiliCat 哔哩猫">
-</p>
-<p align="center"><strong>给哔哩哔哩 Windows 客户端换上猫耳，留更多空间给视频。</strong></p>
-<p align="center">
-  <a href="https://github.com/yuctrlv/BiliCat/releases"><img src="docs/assets/release.svg" alt="下载 Releases"></a>
-  <a href="LICENSE"><img src="docs/assets/license.svg" alt="许可证 GPLv3"></a>
-  <a href="#windows-三步安装"><img src="docs/assets/windows.svg" alt="Windows PC 安装指南"></a>
-  <a href="https://github.com/yuctrlv/BiliCat/actions/workflows/tests.yml"><img src="docs/assets/tests.svg" alt="查看 Tests 运行记录"></a>
+  <a href="https://github.com/yuctrlv/BiliCat/releases"><img src="https://img.shields.io/github/v/release/yuctrlv/BiliCat?style=flat-square&color=fb7299&label=Release" alt="Release" /></a>
+  <a href="https://github.com/yuctrlv/BiliCat/releases"><img src="https://img.shields.io/github/downloads/yuctrlv/BiliCat/total?style=flat-square&color=38bdf8&label=Downloads" alt="Downloads" /></a>
+  <a href="https://github.com/yuctrlv/BiliCat/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-8b5cf6?style=flat-square" alt="License" /></a>
+  <a href="https://github.com/yuctrlv/BiliCat/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/yuctrlv/BiliCat/tests.yml?style=flat-square&label=Tests" alt="Tests" /></a>
 </p>
 
-## 图标套件与主题预览
+[下载安装](#-快速安装) · [功能特性](#-功能特性) · [内置模块](#-内置模块) · [本地开发](#-本地开发) · [致谢](#-开源协议与致谢)
 
-![BiliCat 的 12 枚侧栏图标，以及围着粉色围巾的小猫仰望月亮的「星夜守望」开屏图](docs/assets/studio.svg)
+</div>
 
-打开 **设置 → BiliCat → 图标与外观工坊**，试试猫耳首页、猫咪信封和月亮图标。想留住开屏里的那片星空？在背景预设中选「星空猫夜」，再用「明暗遮罩」调到文字清晰可读。
+---
 
-## Windows 三步安装
+> [!NOTE]
+> BiliCat 是一款面向 **哔哩哔哩 Windows 官方桌面客户端** 的轻量开源增强工具，基于 **[JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader)** 二次开发，所有功能均可按需开关，支持一键安装与无损还原。
 
-先装好哔哩哔哩 PC 客户端。安装 BiliCat 无需另装 Node.js。
+## 功能特性
 
-1. **下载压缩包**　打开 [BiliCat 发布页](https://github.com/yuctrlv/BiliCat/releases)，展开目标版本的 **Assets**，下载 `BiliLoader-v版本号.zip`。为兼容自动更新，文件名沿用 BiliLoader。跳过 GitHub 自动生成的 `Source code`。
-2. **完整解压**　解压到准备长期保留的文件夹，双击里面的 **`BiliCat安装器.exe`**。保留同目录下的脚本和插件，客户端启动时还会用到它们。
-3. **一键安装**　核对哔哩哔哩的安装目录，未识别时点「浏览…」手动选择。点 **「一键安装 / 更新」**，启动客户端，在设置里找到 **BiliCat** 即可。
+- **外观与个性化**
+  - 全局主题强调色、自定义系统字体 / 本地字体文件（`.ttf` / `.otf` / `.woff2`）
+  - 内置多套侧边栏图标风格包与品牌 Logo，支持自定义侧栏图标及主题包 `.json` 导入导出
+  - 7 种首页视频排列方式、顶栏搜索框智能避让、自定义开屏启动图与全页面磨砂壁纸
+- **广告拦截与直播间极简净化**
+  - 默认屏蔽侧边栏游戏推广、推荐流与播放器右侧推广卡片；支持关闭合集 / 分 P 自动连播
+  - 直播间 4 项独立净化开关：隐藏底部送礼栏并自动撑满画面、隐藏顶部活动与榜单、隐藏画面「小橙车」弹窗浮窗、可选隐藏右侧高能榜与投喂礼物飘条
+- **弹幕增强过滤**
+  - 支持按视频隔离的临时屏蔽词与右键单条屏蔽，不影响其他视频
+  - 支持全局关键词 / 正则屏蔽、15 秒相似弹幕自动合并计数（`×N`）、单条复读与钓鱼刷屏治理
+- **快捷键管理**
+  - 覆盖播放控制、画面弹幕、互动全局、窗口与直播（`A / B / Z / G / P / L / C`）共 22 项预设快捷键
+  - 支持单键禁用、冲突检测改键与任意组合键屏蔽，输入框打字及中文输入法自动放行
+- **经验进度与实用工具**
+  - 账号卡片只读展示等级进度、每日任务完成情况与升级天数预估
+  - 内置本地观看时长陪伴、播放页导航辅助、自定义直播 CDN 节点与账号快捷切换
 
-> **无损卸载**　重新打开同一个安装器，核对目录，点 **「一键卸载还原」**。安装器会用匹配的原版备份还原客户端，保留个人配置和本地素材。若提示备份不匹配，请保留现有文件，使用官方安装包恢复客户端。请先还原，再移走解压目录。
+## 快速安装
 
-## 按你的习惯看视频
-
-| 功能 | 可以做什么 |
-| --- | --- |
-| **BiliCat UI 与外观工坊** | 自选侧栏图标、品牌标志、开屏、字体和背景，调整圆角与界面密度，也可以导入或分享主题。 |
-| **广告过滤与直播间精简** | 过滤推荐流推广和播放器右侧广告，单独隐藏直播送礼栏、活动挂件、榜单和小橙车弹窗。 |
-| **弹幕增强过滤** | 为单个视频或全局添加关键词、正则表达式，过滤短时间内重复刷屏的弹幕。 |
-| **快捷键管理中心** | 逐项修改或禁用播放、弹幕和互动快捷键，给常用操作留出顺手的按键。 |
-| **经验面板与猫猫陪伴** | 在趣味工坊查看账号经验、陪伴时长和猫友称号，设置休息提醒。经验面板只查询进度，不代做任务。 |
-
-还可以切换账号、放大查看评论图片、选择视频与直播 CDN 线路，或在插件管理中按需停用功能。
+1. 前往 **[Releases](https://github.com/yuctrlv/BiliCat/releases/latest)** 下载最新版 `BiliLoader-v*.zip`，并**完整解压**到固定目录（使用期间请保留该目录）。
+2. 双击运行目录中的 **`BiliCat安装器.exe`**（若未自动识别到客户端，先打开一下哔哩哔哩再切回安装器即可自动识别，或点击「浏览…」手动选择目录）。
+3. 点击 **「一键安装 / 更新」**，完成后会自动启动哔哩哔哩。
 
 <details>
-<summary>陪伴计时、评论认亲与隐私</summary>
+<summary>无损卸载与命令行方式</summary>
 
-陪伴时长只统计前台的主窗口或播放窗口，清零会重置称号。评论认亲和自动上报分别控制，默认均关闭。可以只填好友 UID，也可以按 [Cloudflare 部署指南](server/cloudflare-worker/README.md) 自建公开名单。开启上报后，服务会收到当前账号的公开 UID 和称号。关闭上报不会删除已发布的记录。
+- **无损卸载**：打开 `BiliCat安装器.exe`，点击 **「一键卸载还原」** 即可完整还原原版 `app.asar` 与校验文件，个人配置保存在 `%APPDATA%\BiliLoader` 中不会丢失。
+- **命令行安装 / 卸载**：也可直接运行根目录的 `setup.cmd` 或 `uninstall.cmd`（支持直接拖入 `哔哩哔哩.exe` 或安装目录）。
 
 </details>
 
-<details>
-<summary>数据目录、更新与其他平台</summary>
+## 内置模块
 
-Windows 默认数据目录为 `%APPDATA%\BiliLoader`，Linux 和 macOS 为 `~/.config/BiliLoader`。可用环境变量 `BILILOADER_PROFILE` 自定义路径。备份时请保留 `config.json`、插件数据 `data/` 和用户插件 `plugins/`。同 ID 的用户插件优先于内置插件。
+| 模块 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| 外观与图标工坊 | `plugins/bilicat-icon-studio` | 强调色、字体、图标包、Logo、顶栏布局、开屏与全局壁纸 |
+| 净化与直播扩展 | `plugins/bililoader-extension` | 广告过滤、侧边栏精简、直播间 4 项净化、防自动连播、CDN 优选 |
+| 弹幕增强过滤 | `plugins/bilicat-danmaku-filter` | 单视频屏蔽、右键屏蔽、正则屏蔽、相似弹幕折叠与防刷屏 |
+| 快捷键管理 | `plugins/bilicat-shortcuts` | 22 项预设改键 / 禁用与自定义按键屏蔽 |
+| 经验与陪伴 | `plugins/bilicat-fun` | 账号经验与任务面板、播放页导航提示与本地成长彩蛋 |
+| 通用增强插件 | `plugins/account-switcher` 等 | 账号切换、下载增强、看图增强 |
 
-Windows 也可双击 `setup.cmd` 安装或 `uninstall.cmd` 还原。客户端内置更新后会自动恢复注入，使用独立安装包覆盖安装后请重新运行安装器。
+## 本地开发
 
-其他平台请先完全退出客户端，再在解压目录执行命令。
+需要 **Node.js 20+**（推荐 Node 24）：
 
-| 平台 | 安装命令 | 启动入口 |
-| --- | --- | --- |
-| Linux（msojocs/bilibili-linux 解压版） | `sh setup.sh "/路径/到/bilibili"`，选择含 `app` 和 `electron` 的目录 | 应用菜单中的「哔哩哔哩 (BiliLoader)」 |
-| macOS（实验性） | `sh setup.sh "/Applications/哔哩哔哩.app"` | 本地签名副本 `~/Applications/哔哩哔哩 (BiliLoader).app` |
+```powershell
+# 安装依赖
+npm ci
 
-移动 Linux 客户端或更新 macOS 原版后，请重新执行安装命令。
-
-</details>
-
-## 开发与测试
-
-从源码开发时，建议使用 **Node.js 24**。在仓库根目录依次运行以下命令。
-
-```bash
-npm ci --ignore-scripts
+# 运行全部回归测试
 node --test tests/*.test.cjs
+
+# 发布前完整校验（版本、语法与全量测试）
 node scripts/pack-release.mjs --check-only
+
+# 重新编译 Windows 图形安装器（BiliCat安装器.exe）
+powershell -ExecutionPolicy Bypass -File scripts/build-installer.ps1
+
+# 构建发布压缩包（输出至 dist/）
+node scripts/pack-release.mjs
 ```
 
-最后一条命令会核对版本和安装器，检查脚本语法并重新运行测试，不生成压缩包。需要本地打包时去掉 `--check-only`，产物位于 `dist/`。
+## 开源协议与致谢
 
-<details>
-<summary>插件开发示例与接口</summary>
+- 本项目采用 **[GPL-3.0](https://github.com/yuctrlv/BiliCat/blob/main/LICENSE)** 协议开源。
+- 本项目仅提供客户端本地界面美化与体验优化功能，**不包含**任何绕过大会员付费限制、破解版权保护或自动化刷接口的能力。
 
-插件目录结构：
+特别感谢以下优秀开源项目及其作者给予的核心基础与设计启发：
 
-```text
-example-plugin/
-    ├─src/
-    │   ├─main.js           // 运行在 Electron 主进程下的插件入口
-    │   ├─preload.js        // Electron 主进程与渲染进程交互的桥梁
-    │   └─renderer.js       // 运行在 Electron 渲染进程下的页面脚本
-    ├─defaults.json         // 可选，跨进程共用的默认配置
-    └─manifest.json         // 存放插件信息
-```
-
-在 `manifest.json` 中按需声明入口，路径相对于插件目录。安装和启动时都会使用 BiliLoader 随附的 Schema 校验清单。可选的 `$schema` 让编辑器提供字段补全和校验。
-
-```json
-{
-  "$schema": "https://raw.githubusercontent.com/yuctrlv/BiliCat/main/packages/core/src/plugin_loader/manifest.schema.json",
-  "manifest_version": 1,
-  "id": "example-plugin",
-  "name": "示例插件",
-  "version": "1.0.0",
-  "defaults": "./defaults.json",
-  "injects": { "renderer": "./src/renderer.js" }
-}
-```
-
-- `version` 用于检查更新，采用 `1.2.3` 或 `1.2.3-beta.1` 这样的版本号。GitHub 标签可带 `v` 前缀，包内版本应与发布版本一致，包括 `+` 后的构建标识。
-- `dependencies` 是必需插件的 ID 数组。依赖缺失、已禁用或循环依赖时，插件管理会显示原因。
-- `injects` 支持 `main`、`preload`、`renderer` 三个入口，以及脚本数组 `documentStart` 和 `pageScripts`。前者在客户端主界面尽早运行，后者默认还会注入哔哩哔哩网页帧。只需要客户端主帧时，在清单顶层设置 `"frames": "main"`。
-- 主进程入口具有 Node.js 权限，请只安装可信插件。运行中的插件更新和卸载在下次启动生效。通过 GitHub 指定标签或分支安装时固定该引用。
-
-插件通过 `ctx` 访问自己的配置和 IPC。Main、Preload 和 Renderer 使用 `ctx.config.get(key)` 读取配置。用 `await ctx.config.set(key, value)` 保存单个字段，或用 `await ctx.config.patch(changes)` 一次保存多个字段。保存失败时 Promise 会拒绝。默认值由清单的 `defaults` 文件提供。Preload 和 Renderer 用 `ctx.ipc.invoke(name, ...args)` 调用本插件在 Main 注册的方法。
-
-| 环境 | 可用接口 |
-| --- | --- |
-| Main | 在 `onActivate(ctx)` 中一次性注册 `ctx.ipc.handle(name, handler)` 和 `ctx.webRequest.addRule({ patterns, enabled, handler })`。客户端服务就绪时触发 `onBiliAppReady(app, ctx)`，创建窗口时触发 `onBrowserWindowCreated(window, ctx)`，退出时调用 `onDeactivate(ctx)`。主进程钩子同步调用，异步工作不会阻塞窗口创建。 |
-| Preload | 每个插件在独立的 JavaScript 上下文中运行，通过 `ctx` 访问框架能力。`ctx.insertCSS(css)` 返回移除样式的函数，插件停止时自动清理。用 `ctx.signal` 和 `ctx.onDispose(fn)` 管理其他资源。 |
-| Renderer | 在 `onReady(ctx)`、`onPageLoaded(url, ctx)`、`onPageUnloaded(url, ctx)` 和 `onSettingsPageLoaded(view, ctx)` 中使用 `ctx.config`、`ctx.ipc` 和 `ctx.assets`。设置页提供 `view.bind` 和 `view.createSettingsItem`。 |
-| documentStart / pageScripts | 通过 `ctx.config.get(key)` 和 `ctx.config.onChange(listener)` 只读访问本插件配置。 |
-
-各环境统一使用 `ctx.config.onChange((key, value) => …)` 监听配置。每个实际变化的字段触发一次回调，返回值是取消订阅的函数。页面脚本与客户端网页共享执行环境，适合处理可公开的配置。
-
-渲染端的 `ctx.signal` 和 `ctx.onDispose(fn)` 跟随当前钩子的作用域。位置变化时释放页面资源，窗口离开时释放 `onReady` 注册的资源。设置控件可以直接绑定配置，保存失败时恢复原值。
-
-```js
-export function onSettingsPageLoaded(view, { config }) {
-  view.createSettingsItem({
-    id: "example-plugin",
-    name: "示例插件",
-    children: [
-      view.bind(config, "enabled", BiliComponents.Checkbox, { label: "启用功能" }),
-    ],
-  });
-}
-```
-
-</details>
-
-## 许可与致谢
-
-BiliCat 哔哩猫采用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）。感谢上游 [JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader) 以 MIT 协议开放源码。原始版权声明和许可文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。感谢 [LiteLoaderQQNT](https://github.com/LiteLoaderQQNT/LiteLoaderQQNT) 带来的灵感。
+- **[JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader)**（MIT License）—— 本项目直接基于其桌面端插件加载框架二次开发，上游原始版权与许可声明完整保留于 [THIRD_PARTY_NOTICES.md](https://github.com/yuctrlv/BiliCat/blob/main/THIRD_PARTY_NOTICES.md)。
+- **[the1812/Bilibili-Evolved](https://github.com/the1812/Bilibili-Evolved)** —— 账号经验进度条与每日任务看板的功能设计参考了该网页端增强插件。
+- **[xmcp/pakku.js](https://github.com/xmcp/pakku.js)** —— 相似弹幕自动合并计数（`×N`）与防刷屏治理思路参考了该项目的弹幕过滤设计。

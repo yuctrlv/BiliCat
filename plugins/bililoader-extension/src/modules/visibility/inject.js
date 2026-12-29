@@ -45,7 +45,9 @@
     }
   }
 
+  let active = true;
   function apply() {
+    if (!active) return;
     const pages = ctx.config.get("hide-sidebar-pages") || [];
     const buttons = ctx.config.get("hide-sidebar-buttons") || [];
     for (const { el, value } of getSidebarPages()) setHidden(el, pages.includes(value));
@@ -90,9 +92,23 @@
       }
     }
   });
-  observer.observe(document, { childList: true, subtree: true, attributeFilter: ["style"] });
+  function toggle(value) {
+    active = value;
+    if (!active) {
+      observer.disconnect();
+      for (const el of document.querySelectorAll("[data-bl-hidden]")) setHidden(el, false);
+      return;
+    }
+    observer.observe(document, { childList: true, subtree: true, attributeFilter: ["style"] });
+    apply();
+  }
+  if (ctx.onActiveChange) ctx.onActiveChange(toggle);
+  else toggle(true);
+  ctx.onDispose?.(() => {
+    toggle(false);
+    delete window.__bililoader_visibility;
+  });
   ctx.config.onChange(key => {
     if (key.startsWith("hide-sidebar-") || key === "hide-home-tabs") apply();
   });
-  apply();
 })();

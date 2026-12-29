@@ -2,7 +2,7 @@ export function videoKey(player) {
   try {
     const { bvid, aid } = player?.getManifest?.() || {};
     if (typeof bvid === "string" && /^BV[a-zA-Z0-9]{1,20}$/.test(bvid)) return bvid;
-    if (/^[1-9]\d*$/.test(aid)) return "av" + aid;
+    if ((typeof aid === "string" || Number.isSafeInteger(aid)) && /^[1-9]\d{0,19}$/.test(aid)) return "av" + aid;
   } catch { /* 播放器换源期间没有稳定的 ID */ }
   return "";
 }
@@ -56,7 +56,7 @@ function boundedTest(source, re) {
 }
 
 function parseRule(word) {
-  if (typeof word !== "string" || !word.trim() || word.length > 120) throw Error("每条规则限 1–120 字");
+  if (typeof word !== "string" || word.length > 120 || !word.trim()) throw Error("每条规则限 1–120 字");
   if (word.startsWith("/") && word.endsWith("/")) {
     const source = word.slice(1, -1);
     // 同步回调只允许简单正则，拒绝分组、回溯引用和多重重复。
@@ -92,7 +92,7 @@ export function videoRules(config) {
 
 export function ruleList(config, id) {
   const list = id ? videoRules(config)[id] : config.get("globalWords");
-  return Array.isArray(list) ? list.slice(0, 300).filter(w => typeof w === "string" && w.trim() && w.length <= 120) : [];
+  return Array.isArray(list) ? list.slice(0, 300).filter(w => typeof w === "string" && w.length <= 120 && w.trim()) : [];
 }
 
 export function matcher(config, id) {
@@ -119,9 +119,9 @@ export function matcher(config, id) {
   }
   // 原生过滤和 DOM 补漏会遇到同一条弹幕，复用结果和归一化文本。
   function inspect(text) {
-    const sample = text.slice(0, 512);
-    const hit = cache.get(text);
+    const hit = text.length <= 512 && cache.get(text);
     if (hit) return hit;
+    const sample = text.slice(0, 512);
     const key = normalize(sample);
     const result = { key, muted: !!sample && blocked(text, key, sample) };
     if (text.length > 512) return result;

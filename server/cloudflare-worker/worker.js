@@ -1,4 +1,5 @@
 const titles = ["小奶猫", "沙发干饭猫", "熬夜刷番大橘", "资深吸猫师", "哔哩猫守护神"];
+const validEntry = (uid, title) => typeof uid === "string" && /^[1-9]\d{0,19}$/.test(uid) && titles.includes(title);
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -13,22 +14,30 @@ export default {
     if (pathname === "/register" && request.method === "POST") {
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       if (!(await env.LIMIT.limit({ key: ip })).success) return reply(429);
-      if (!request.headers.get("content-type")?.startsWith("application/json")) return reply(415);
+      if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") return reply(415);
       if (Number(request.headers.get("content-length")) > 256) return reply(413);
       const reader = request.body?.getReader();
       if (!reader) return reply(400);
-      let body = "";
-      const decoder = new TextDecoder();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        body += decoder.decode(value, { stream: true });
-        if (body.length > 256) { await reader.cancel(); return reply(413); }
+      let body = "", size = 0, item;
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 256) {
+            await reader.cancel().catch(() => {});
+            return reply(413);
+          }
+          body += decoder.decode(value, { stream: true });
+        }
+        item = JSON.parse(body + decoder.decode());
+      } catch {
+        await reader.cancel().catch(() => {});
+        return reply(400);
       }
-      let item;
-      try { item = JSON.parse(body + decoder.decode()); } catch { return reply(400); }
       const { uid, title } = item || {};
-      if (typeof uid !== "string" || !/^[1-9]\d{0,19}$/.test(uid) || !titles.includes(title)) return reply(400);
+      if (!validEntry(uid, title)) return reply(400);
       if (!(await env.LIMIT.limit({ key: "uid:" + uid })).success) return reply(429);
       await env.CATS.put(uid, title, { metadata: { title } });
       return reply(200);
@@ -37,12 +46,19 @@ export default {
     const key = new Request(origin + pathname);
     const cached = await caches.default.match(key);
     if (cached) return cached;
-    const data = {};
+    const data = Object.create(null);
+    const cursors = new Set();
     let cursor;
     do {
       const page = await env.CATS.list({ cursor });
-      for (const entry of page.keys) data[entry.name] = entry.metadata?.title;
-      cursor = page.list_complete ? null : page.cursor;
+      for (const entry of page.keys) {
+        const title = entry.metadata?.title;
+        if (validEntry(entry.name, title)) data[entry.name] = title;
+      }
+      if (page.list_complete) break;
+      cursor = page.cursor;
+      if (!cursor || cursors.has(cursor)) return reply(503);
+      cursors.add(cursor);
     } while (cursor);
     const result = Response.json(data, {
       headers: { ...cors, "Cache-Control": "public, max-age=300" },

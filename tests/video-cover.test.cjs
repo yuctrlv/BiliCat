@@ -86,7 +86,9 @@ test("换片时不复制旧封面，播放器原生菜单、输入和站外地�
   const info = { cover: pic };
   document.querySelector(".bili-video-card").__vueParentComponent = { props: { info } };
   assert.ok(!right("input"));
-  for (const url of ["javascript:alert(1)", "data:,", pic.replace(".com", ".com.invalid"),
+  for (const url of ["javascript:alert(1)", "data:,", "data:text/html,<svg/onload=alert(1)>",
+    pic.replace("i1", "i1.hdslb.com@evil"), pic.replace("i1", "i1.hdslb.com.evil"),
+    pic.replace("https:", "file:"), pic.replace(".com", ".com.invalid"),
     pic.replace("i1", "account:pass@i1"), pic.replace(".com", ".com:8080"), pic.replace("archive", "face"), pic + ".html"]) {
     info.cover = url;
     assert.ok(!right("span"), url);

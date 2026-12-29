@@ -63,11 +63,13 @@
     return { el: node, firstChar: firstChar, medalName: medalName, medalLevel: medalLevel, ts: Date.now() };
   }
 
+  let active = false, observer, retry, timer, controller;
   function startObserver() {
+    if (!active) return;
     var chatItems = document.getElementById('chat-items');
-    if (!chatItems) { setTimeout(startObserver, 500); return; }
+    if (!chatItems) { retry = setTimeout(startObserver, 500); return; }
 
-    new MutationObserver(function (mutations) {
+    observer = new MutationObserver(function (mutations) {
       mutations.forEach(function (m) {
         m.addedNodes.forEach(function (node) {
           if (node.nodeType !== 1 || !node.classList || !node.classList.contains('danmaku-item')) return;
@@ -95,9 +97,9 @@
           }
         });
       });
-    }).observe(chatItems, { childList: true });
+    });
+    observer.observe(chatItems, { childList: true });
   }
-  setTimeout(startObserver, 500);
 
   // 匿名 WS 连接
   var OrigWS = WebSocket;
@@ -105,7 +107,7 @@
   var ANON_TOKEN = null;
   var tokenWaiters = [];
 
-  window.__bililoader_stealth_setToken = function (token) {
+  const setter = window.__bililoader_stealth_setToken = function (token) {
     ANON_TOKEN = token;
     tokenWaiters.forEach(function (cb) { cb(token); });
     tokenWaiters = [];
@@ -117,7 +119,7 @@
 
   function StealthWS(url, protocols) {
     var ws = protocols ? new OrigWS(url, protocols) : new OrigWS(url);
-    if (!isDanmuHost(url)) return ws;
+    if (!active || !isDanmuHost(url)) return ws;
 
     var origSend = ws.send.bind(ws);
     var authSent = false;
@@ -171,8 +173,8 @@
 
   // 拦截进场上报
   var origFetch = window.fetch;
-  window.fetch = function (url) {
-    if (typeof url === 'string' && (
+  const wrapped = window.fetch = function (url) {
+    if (active && typeof url === 'string' && (
       url.indexOf('room_entry_action') >= 0 || url.indexOf('roomEntryAction') >= 0
     )) return Promise.resolve(new Response('{"code":0}', { status: 200 }));
     return origFetch.apply(this, arguments);
@@ -187,15 +189,15 @@
       return m ? m[1] : null;
     }
 
-    function poll() {
+    function poll(signal) {
       if (!roomId) roomId = extractRoomId();
       if (!roomId) return;
 
       origFetch('https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid=' + roomId, {
-        credentials: 'include',
+        credentials: 'include', signal,
       }).then(function (r) { return r.json(); })
         .then(function (data) {
-          if (data.code !== 0 || !data.data || !data.data.room) return;
+          if (signal.aborted || data.code !== 0 || !data.data || !data.data.room) return;
           data.data.room.forEach(function (dm) {
             if (!dm.nickname) return;
             userCache[makeFingerprint(
@@ -210,6 +212,36 @@
         }).catch(function () { });
     }
 
-    setTimeout(function loop() { poll(); setTimeout(loop, 1000); }, 200);
+    function toggle(value) {
+      if (active === value) return;
+      active = value;
+      if (!active) {
+        clearTimeout(timer);
+        clearTimeout(retry);
+        observer?.disconnect();
+        observer = null;
+        controller?.abort();
+        pendingQueue = [];
+        userCache = {};
+        return;
+      }
+      controller = new AbortController();
+      const { signal } = controller;
+      retry = setTimeout(startObserver, 500);
+      timer = setTimeout(function loop() {
+        if (signal.aborted) return;
+        poll(signal);
+        timer = setTimeout(loop, 1000);
+      }, 200);
+    }
+    ctx.onActiveChange(toggle);
+    ctx.onDispose(() => {
+      toggle(false);
+      tokenWaiters = [];
+      if (window.fetch === wrapped) window.fetch = origFetch;
+      if (window.WebSocket === StealthWS) window.WebSocket = OrigWS;
+      if (window.__bililoader_stealth_setToken === setter) delete window.__bililoader_stealth_setToken;
+      delete window.__bililoader_stealth;
+    });
   })();
 })()

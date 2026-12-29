@@ -138,3 +138,29 @@ test("播放器复用首条弹幕节点后旧句重现，不能再把次数写�
   assert.equal(again.hasAttribute("data-bc-muted"), false);
   assert.equal(again.dataset.bcCount, "×2");
 });
+
+test("瞬时 1000 条相似弹幕只留一条，危险嵌套规则拒绝，坏消息不打断原生回调", async t => {
+  const { words } = await import("../plugins/bilicat-danmaku-filter/src/rules.js");
+  for (const word of ["/(a+)+$/", "/(?:a|aa)+$/", "/a*a*a*b/", "/a{2,99}/", "/(.*)\\1/"]) {
+    assert.throws(() => words([word]));
+  }
+  const rules = Array.from({ length: 300 }, (_, i) => "/a+z" + i + "/");
+  const { engine, line, toggle } = await setup(t, { globalWords: [...rules, "超限"], repeater: false });
+  const filter = engine.config.fn.filter;
+  assert.equal(filter({ text: "a".repeat(511) + "!" }), 0);
+  assert.equal(filter({ text: "超限" }), 0);
+  assert.equal(filter({ text: "aaaz299" }), 12);
+  const rows = Array.from({ length: 1000 }, (_, i) => {
+    const text = i % 2 ? "Ａ 好！" : "a好";
+    assert.equal(filter({ text }), 0);
+    return line(text);
+  });
+  const updates = t.mock.method(rows[0], "setAttribute");
+  await flush();
+  assert.equal(updates.mock.calls.filter(call => call.arguments[0] === "data-bc-count").length, 1);
+  assert.equal(rows[0].dataset.bcCount, "×1000");
+  assert.equal(rows.filter(n => n.hasAttribute("data-bc-muted")).length, 999);
+  assert.equal(filter({ text: { toString: null } }), 0);
+  toggle(false);
+  assert.equal(document.querySelector("[data-bc-muted],[data-bc-count]"), null);
+});

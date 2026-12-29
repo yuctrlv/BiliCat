@@ -132,3 +132,47 @@ test("陪伴时长配置损坏时从零计时，设置卡不出现 NaN 或异常
     day: bad.day, today: 10000, total: 10000, streak: 10000,
   });
 });
+
+test("损坏的时间采样不会污染时长或触发虚假纪念", async () => {
+  const { reward } = await import("../plugins/bilicat-fun/src/companion.js");
+  const clock = { day: "today", total: 100, today: 20, streak: 10 };
+  for (const now of [NaN, -1, Infinity, 1e18]) {
+    assert.deepEqual(main.tick(clock, now, 100, true), { ...clock, streak: 0 });
+  }
+  assert.equal(main.tick(null, Date.now(), 0.5, true).total, 0);
+  assert.equal(main.tick({ total: Number.MAX_SAFE_INTEGER }, Date.now(), 10, true).total, Number.MAX_SAFE_INTEGER);
+  assert.ok(!reward(clock, { total: "3600000", streak: Infinity }, { get: () => true }));
+});
+
+test("Worker 按实际 UTF-8 字节限流，拒绝伪 JSON 类型和坏编码", async () => {
+  const { default: worker } = await import("../server/cloudflare-worker/worker.js");
+  const stored = [];
+  const env = { LIMIT: { limit: () => ({ success: true }) }, CATS: { put: id => stored.push(id) } };
+  const post = async (body, type = "application/json") => (await worker.fetch(new Request("https://cats.example/register", {
+    method: "POST", headers: { "Content-Type": type }, body,
+  }), env)).status;
+  const data = JSON.stringify({ uid: "42", title: "小奶猫", extra: "猫".repeat(80) });
+  assert.equal(await post(data), 413);
+  assert.equal(await post(data, "application/jsonp"), 415);
+  const bytes = Buffer.from(data.replace("猫".repeat(80), "x"));
+  bytes[bytes.lastIndexOf("x")] = 255;
+  assert.equal(await post(bytes), 400);
+  assert.deepEqual(stored, []);
+  assert.equal(await post(data.replace("猫".repeat(80), ""), "Application/JSON; charset=utf-8"), 200);
+});
+
+test("Worker 名单不公开异常 KV 数据，重复游标不缓存残缺名单", async t => {
+  const { default: worker } = await import("../server/cloudflare-worker/worker.js");
+  let writes = 0, pages = 0;
+  global.caches = { default: { match() {}, put() { writes++; } } };
+  t.after(() => { delete global.caches; });
+  const env = { CATS: { list: () => ({ keys: [
+    { name: "42", metadata: { title: "小奶猫" } },
+    { name: "secret", metadata: { title: "小奶猫" } },
+    { name: "43", metadata: { title: "<img>" } },
+  ], cursor: "same", list_complete: ++pages === 1 || pages > 4 }) } };
+  const get = () => worker.fetch(new Request("https://cats.example/uids.json"), env, { waitUntil() {} });
+  assert.deepEqual(await (await get()).json(), { 42: "小奶猫" });
+  assert.equal((await get()).status, 503);
+  assert.equal(writes, 1);
+});

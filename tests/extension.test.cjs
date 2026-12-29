@@ -99,6 +99,10 @@ test("播放器从插件预加载入口加载广告过滤，响应开关并在�
   const slot = document.querySelector(".ad-area");
   slot.className = "ad-area-placeholder";
   assert.equal(document.querySelector(selector), slot);
+  ipc.emit("BiliLoader.pageScriptsActive", {}, id, false);
+  assert.equal(filtersAds(), false);
+  ipc.emit("BiliLoader.pageScriptsActive", {}, id, true);
+  assert.ok(filtersAds());
   patchConfig(id, { "filter-player-ad": false });
   assert.equal(filtersAds(), false);
   patchConfig(id, { "filter-player-ad": true });
@@ -233,4 +237,36 @@ test("旧配置值无效时独立回退，仍能迁移有效开关", t => {
   startExtension(t);
   const settings = readConfig(id);
   assert.deepEqual([settings["hide-charge"], settings["hide-live"], settings["hide-pinned-goods"]], [true, false, false]);
+});
+
+test("直播页离开或停用时清理轮询和观察器，恢复不重复挂载", async t => {
+  loadExtension();
+  patchConfig(id, { "stealth-live": true });
+  const pending = new Map(), observing = new Set();
+  let token = 0;
+  const win = { fetch: async () => { throw Error("禁止联网"); } };
+  const original = win.fetch;
+  const world = {
+    window: win, WebSocket: class {}, document: { getElementById: () => ({}), querySelectorAll: () => [] },
+    MutationObserver: class {
+      observe() { observing.add(this); }
+      disconnect() { observing.delete(this); }
+    },
+    setTimeout(fn, ms) { pending.set(++token, { fn, ms }); return token; },
+    clearTimeout(key) { pending.delete(key); },
+  };
+  const { ipc, page } = await startPreloads(t, { webURL: "https://live.bilibili.com/42", pageWorld: world });
+  for (let i = 0; i < 3; i++) {
+    assert.equal(pending.size, 2);
+    for (const [key, job] of pending) if (job.ms === 500) { pending.delete(key); job.fn(); }
+    assert.equal(observing.size, 2);
+    ipc.emit("BiliLoader.pageScriptsActive", {}, id, false);
+    assert.equal(pending.size, 0);
+    assert.equal(observing.size, 0);
+    ipc.emit("BiliLoader.pageScriptsActive", {}, id, true);
+  }
+  page.dispatchEvent(new Event("pagehide"));
+  assert.equal(pending.size, 0);
+  assert.equal(observing.size, 0);
+  assert.equal(win.fetch, original);
 });

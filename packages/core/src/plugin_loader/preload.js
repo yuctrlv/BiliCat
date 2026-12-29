@@ -7,7 +7,12 @@ function preloadContext(plugin, bindings, signal) {
   const { id, manifest } = plugin;
   async function patch(changes) {
     // 在跨上下文之前按配置文件的 JSON 格式取快照，去掉 Vue 的嵌套代理。
-    await bindings.config.patch(JSON.parse(JSON.stringify(changes)));
+    const snapshot = JSON.parse(JSON.stringify(changes));
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+        Object.keys(changes).some(key => !Object.hasOwn(snapshot, key))) {
+      throw new Error("无效的配置变更");
+    }
+    await bindings.config.patch(snapshot);
   }
   return {
     pluginId: id,

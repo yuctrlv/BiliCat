@@ -112,7 +112,7 @@ function mockMain(t) {
   return app;
 }
 
-async function startPreloads(t, { webURL, isMainFrame = true, pageName = "player.html" } = {}) {
+async function startPreloads(t, { webURL, isMainFrame = true, pageName = "player.html", pageWorld } = {}) {
   const { renderer } = await import("./renderer-loader.mjs");
   const { event, ipc } = createIpc(pageName);
   if (webURL) event.senderFrame.url = webURL;
@@ -138,6 +138,7 @@ async function startPreloads(t, { webURL, isMainFrame = true, pageName = "player
         worlds.set(id, vm.createContext({
           AbortController, location, window, XMLHttpRequest: class {},
           document: dom?.document, MutationObserver: dom?.window.MutationObserver, Node: dom?.window.Node,
+          ...(id === 0 ? pageWorld : {}),
         }));
       }
       return vm.runInContext(code, worlds.get(id), {

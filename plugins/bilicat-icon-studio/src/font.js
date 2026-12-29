@@ -63,10 +63,13 @@ export function mountFontShortcut(view, ctx) {
   link.className = "bc-btn bc-font-link";
   link.type = "button";
   link.textContent = "自定义全局字体（BiliCat）→";
+  let frame;
   link.onclick = event => {
     event.stopPropagation();
     view.openSection();
-    requestAnimationFrame(() => {
+    if (frame != null) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
       if (ctx.signal.aborted) return;
       const field = page.querySelector(".bc-font-controls button");
       field?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -74,6 +77,7 @@ export function mountFontShortcut(view, ctx) {
     });
   };
   function attach() {
+    if (ctx.signal.aborted) return;
     const label = [...page.querySelectorAll(".settings_content--item p,.settings_content--item label")]
       .find(node => node.textContent.trim().startsWith("字体选择"));
     const row = label?.closest(".mt_md") || label?.parentElement;
@@ -84,5 +88,10 @@ export function mountFontShortcut(view, ctx) {
   const observer = new MutationObserver(() => { if (!link.isConnected) attach(); });
   observer.observe(page, { childList: true, subtree: true });
   attach();
-  ctx.onDispose(() => { observer.disconnect(); link.remove(); });
+  ctx.onDispose(() => {
+    if (frame != null) cancelAnimationFrame(frame);
+    observer.disconnect();
+    link.onclick = null;
+    link.remove();
+  });
 }

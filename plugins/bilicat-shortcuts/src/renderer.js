@@ -14,7 +14,9 @@ function mountShortcut(ctx, open) {
     event.stopPropagation();
     open();
   };
+  let disposed = false;
   function attach() {
+    if (disposed) return;
     const card = page.querySelector(".settings_content--item.hotkey-item");
     if (card && link.parentNode !== card) card.append(link);
   }
@@ -24,6 +26,7 @@ function mountShortcut(ctx, open) {
   observer.observe(page, { childList: true, subtree: true });
   attach();
   ctx.onDispose(() => {
+    disposed = true;
     observer.disconnect();
     link.onclick = null;
     link.remove();
@@ -207,10 +210,12 @@ export function onSettingsPageLoaded(view, ctx) {
     notice.value = "";
     return dialog.show();
   }
-  mountShortcut(ctx, () => {
+  const attach = active => mountShortcut(active, () => {
     view.openSection();
     manage();
   });
+  if (ctx.whileActive) ctx.whileActive(attach);
+  else attach(ctx);
   view.createSettingsItem({
     id: "bilicat-shortcuts", name: "快捷键",
     description: "自定义屏蔽按键 " + items.map(item => item[1]).join(" "),

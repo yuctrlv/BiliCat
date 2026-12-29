@@ -1,13 +1,23 @@
 const duration = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
+function addDuration(value, delta) {
+  const current = duration(value);
+  return current > Number.MAX_SAFE_INTEGER - delta ? current : current + delta;
+}
+
 function tick(clock, now, elapsed, active) {
-  const day = new Date(now).toDateString();
-  const delta = active && elapsed > 0 && elapsed <= 20000 ? elapsed : 0;
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  clock ??= {};
+  if (!Number.isSafeInteger(now) || now < 0 || now > 8640000000000000) {
+    return { day: clock.day, total: duration(clock.total), today: duration(clock.today), streak: 0 };
+  }
+  const date = new Date(now);
+  const day = date.toDateString();
+  const delta = active && duration(elapsed) > 0 && elapsed <= 20000 ? elapsed : 0;
+  const midnight = date.setHours(0, 0, 0, 0);
   return {
-    day, total: duration(clock.total) + delta,
-    today: (clock.day === day ? duration(clock.today) : 0) + Math.min(now - midnight, delta),
-    streak: delta ? duration(clock.streak) + delta : 0,
+    day, total: addDuration(clock.total, delta),
+    today: addDuration(clock.day === day ? clock.today : 0, Math.min(now - midnight, delta)),
+    streak: delta ? addDuration(clock.streak, delta) : 0,
   };
 }
 exports.tick = tick;

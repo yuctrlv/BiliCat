@@ -24,6 +24,11 @@ function activateTab() {
 }
 
 export function onReady(ctx) {
+  if (ctx.whileActive) ctx.whileActive(mount);
+  else mount(ctx);
+}
+
+function mount(ctx) {
   mountGlobalAccent(ctx);
   mountFont(ctx);
   if (!location.pathname.endsWith("/index.html")) return;
@@ -87,24 +92,33 @@ function editSidebar(ctx) {
       ]),
     ]),
   });
-  ctx.onDispose(() => dialog.hide());
-  return dialog.show();
+  return dialog.show({ signal: ctx.signal });
 }
 
-function downloadTheme(config) {
+function downloadTheme({ config, signal }) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([exportTheme(config)], { type: "application/json" }));
   link.download = "BiliCat-theme.json";
   link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  const timer = setTimeout(release, 30000);
+  function release() {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", release);
+    URL.revokeObjectURL(link.href);
+  }
+  signal.addEventListener("abort", release, { once: true });
 }
 
 export function onSettingsPageLoaded(view, ctx) {
   if (requested) activateTab();
   const { config } = ctx;
   const { Checkbox, CheckboxGroup, Select, IconTools } = window.BiliComponents;
-  mountAppearance(ctx);
-  mountFontShortcut(view, ctx);
+  const decorate = active => {
+    mountAppearance(active);
+    mountFontShortcut(view, active);
+  };
+  if (ctx.whileActive) ctx.whileActive(decorate);
+  else decorate(ctx);
   const color = Vue.ref(config.get("ui-accent-custom"));
   ctx.onDispose(config.onChange((key, value) => {
     if (key === "ui-accent-custom") color.value = value;
@@ -162,7 +176,7 @@ export function onSettingsPageLoaded(view, ctx) {
       { disclosure: "主题包分享与备份", children: [
         Vue.h("p", { class: "bc-muted" }, "主题包包含外观与壁纸设置，本地壁纸图片不随包分享。导入旧版主题包时，未包含的选项保持不变。"),
         row([
-          button("导出主题包 (.json)", () => downloadTheme(config)),
+          button("导出主题包 (.json)", () => downloadTheme(ctx)),
           button("导入主题包 (.json)", () => IconTools.chooseFile(".json", async file => {
             if (file.size > 2 * 1024 * 1024) throw new Error("主题包不能超过 2 MB");
             const changes = await importTheme(await file.text());

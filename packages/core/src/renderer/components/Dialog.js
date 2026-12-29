@@ -31,13 +31,25 @@ class BaseDialog {
     render(vnode, this._wrapper);
   }
 
-  async show() {
-    await waitForVueAppContext();
-    this._props.visible = true;
-    this.render();
+  async show({ signal } = {}) {
+    if (signal?.aborted) return;
+    this._lifetime?.abort();
+    const lifetime = this._lifetime = new AbortController();
+    signal?.addEventListener("abort", () => this.hide(), { once: true, signal: lifetime.signal });
+    try {
+      await waitForVueAppContext(3000, lifetime.signal);
+      if (lifetime.signal.aborted) return;
+      this._props.visible = true;
+      this.render();
+    } catch (error) {
+      lifetime.abort();
+      throw error;
+    }
   }
 
   hide() {
+    this._lifetime?.abort();
+    this._props.visible = false;
     Vue.render(null, this._wrapper);
   }
 }

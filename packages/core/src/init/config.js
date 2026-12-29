@@ -99,7 +99,7 @@ function getConfigPath(pluginId) {
 
 function readStoredConfig(file) {
   try {
-    const value = JSON.parse(fs.readFileSync(file, "utf8"));
+    const value = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       throw new Error("配置必须是 JSON 对象");
     }
@@ -142,8 +142,10 @@ function readConfig(pluginId = "", strict = false) {
 // 在主进程一次同步完成读取、合并与替换，避免窗口用旧快照覆盖其他字段。
 function patchConfig(pluginId, changes) {
   // 主进程插件也按磁盘 JSON 的实际表示合并，避免通知中带入未落盘的值。
+  const keys = Object.keys(changes ?? {});
   changes = JSON.parse(JSON.stringify(changes));
-  if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+  if (!changes || typeof changes !== "object" || Array.isArray(changes) ||
+      keys.some(key => !Object.hasOwn(changes, key))) {
     throw new Error("无效的配置变更");
   }
   const file = getConfigPath(pluginId);

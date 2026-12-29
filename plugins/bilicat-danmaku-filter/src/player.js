@@ -27,7 +27,11 @@ export function mountPlayer(ctx, panel) {
     closeMenu();
     document.querySelectorAll(marker).forEach(reset);
   }
-  function inspect(node) {
+  // 同一批变更中即使有上千次命中，也只更新一次首条弹幕的计数。
+  function commitCounts(counts) {
+    for (const [node, hit] of counts) node.setAttribute("data-bc-count", "×" + hit.count);
+  }
+  function inspect(node, counts) {
     if (!node.isConnected) return;
     const text = node.textContent.trim();
     // 播放器会回收同一 div，再写入完全相同的文字。
@@ -35,6 +39,7 @@ export function mountPlayer(ctx, panel) {
     if (previous?.text === text && previous.child === node.firstChild) return;
     const entry = { text, child: node.firstChild };
     seen.set(node, entry);
+    counts.delete(node);
     reset(node);
     if (!text) return;
     const { muted, key } = matches.inspect(text);
@@ -57,7 +62,8 @@ export function mountPlayer(ctx, panel) {
         hit.node = new WeakRef(node);
       } else node.setAttribute("data-bc-muted", "");
     }
-    first.setAttribute("data-bc-count", "×" + ++hit.count);
+    hit.count++;
+    counts.set(first, hit);
   }
   function refreshEngine() {
     try { engine?.fresh?.(); } catch { /* 换源期间旧内核可能已经销毁 */ }
@@ -84,7 +90,8 @@ export function mountPlayer(ctx, panel) {
           if (result || ctx.signal.aborted || hooked !== filter) return result;
           const key = videoKey(player());
           if (key !== current) sync();
-          return matches(String(dm?.text || dm?.content || "")) ? 12 : result;
+          const text = dm?.text || dm?.content;
+          return typeof text === "string" && matches(text) ? 12 : result;
         }
         if (Reflect.set(fn, "filter", filter)) {
           hooked = filter;
@@ -94,7 +101,9 @@ export function mountPlayer(ctx, panel) {
     }
     if (changed) {
       refreshEngine();
-      document.querySelectorAll(selector).forEach(inspect);
+      const counts = new Map();
+      document.querySelectorAll(selector).forEach(node => inspect(node, counts));
+      commitCounts(counts);
     }
     const more = document.querySelector(".bpx-player-dm-setting-left-more");
     if (more && more.previousElementSibling !== panel.node) more.before(panel.node);
@@ -159,20 +168,22 @@ export function mountPlayer(ctx, panel) {
   const observer = new MutationObserver(records => {
     if (ctx.signal.aborted || (!anchor && !engine && !player() && location.pathname.endsWith("/index.html"))) return;
     if (videoKey(player()) !== current) sync();
+    const counts = new Map();
     for (const record of records) {
       const parent = record.target.nodeType === 1 ? record.target : record.target.parentElement;
       const line = parent?.closest(selector);
-      if (line) inspect(line);
+      if (line) inspect(line, counts);
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) {
           const owner = node.parentElement?.closest(selector);
-          if (owner && owner !== line) inspect(owner);
+          if (owner && owner !== line) inspect(owner, counts);
           continue;
         }
-        if (node.matches(selector)) inspect(node);
-        else node.querySelectorAll(selector).forEach(inspect);
+        if (node.matches(selector)) inspect(node, counts);
+        else node.querySelectorAll(selector).forEach(child => inspect(child, counts));
       }
     }
+    commitCounts(counts);
   });
   observer.observe(document.body, { childList: true, characterData: true, subtree: true });
   document.addEventListener("contextmenu", context, true);

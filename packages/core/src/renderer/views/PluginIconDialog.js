@@ -6,7 +6,8 @@ export async function savePluginIcon(config, id, value) {
   const icons = { ...config.get("pluginCustomIcons") };
   if (value == null) delete icons[id];
   else if (isIconURL(value)) icons[id] = value;
-  else if (Object.hasOwn(pluginGlyphs, value.preset) && /^#[0-9a-f]{6}$/i.test(value.color)) {
+  else if (typeof value.preset === "string" && typeof value.color === "string" &&
+      Object.hasOwn(pluginGlyphs, value.preset) && /^#[0-9a-f]{6}$/i.test(value.color)) {
     icons[id] = { preset: value.preset, color: value.color };
   } else throw new Error("图标格式无效");
   await config.set("pluginCustomIcons", icons);
@@ -54,6 +55,5 @@ export function editPluginIcon(plugin, config, signal) {
       ]);
     },
   });
-  signal.addEventListener("abort", () => dialog.hide(), { once: true });
-  return dialog.show();
+  return dialog.show({ signal });
 }

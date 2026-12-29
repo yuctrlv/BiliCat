@@ -1,3 +1,5 @@
+import { isBvid } from "./watched.js";
+
 function clock(seconds) {
   const fields = [Math.floor(seconds / 60) % 60, seconds % 60];
   if (seconds >= 3600) fields.unshift(Math.floor(seconds / 3600));
@@ -50,8 +52,11 @@ export function mountTimestamp(host, current) {
     reset();
     const request = version;
     const { bvid, video } = current();
-    if (!bvid || !Number.isFinite(video?.currentTime)) return hint("请等待视频加载");
-    const time = Math.max(0, Math.floor(video.currentTime));
+    const seconds = video?.currentTime;
+    if (!isBvid(bvid) || !Number.isFinite(seconds) || seconds < 0 || seconds > Number.MAX_SAFE_INTEGER) {
+      return hint("请等待视频加载");
+    }
+    const time = Math.floor(seconds);
     const url = "https://www.bilibili.com/video/" + bvid + (time ? "?t=" + time : "");
     const valid = () => request === version && button.isConnected && current().bvid === bvid;
     try { await navigator.clipboard.writeText(url); }

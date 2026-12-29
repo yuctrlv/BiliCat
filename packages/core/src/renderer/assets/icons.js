@@ -64,10 +64,10 @@ export const pluginGlyphs = {
 
 export function pluginAvatar(plugin, custom) {
   const { h } = Vue;
-  const selected = Object.hasOwn(pluginGlyphs, custom?.preset);
+  const selected = typeof custom?.preset === "string" && Object.hasOwn(pluginGlyphs, custom.preset);
   const preset = selected ? custom.preset : Object.hasOwn(pluginGlyphs, plugin.icon) ? plugin.icon : plugin.id;
   const src = isIconURL(custom) ? custom : !selected && isIconURL(plugin.icon) ? plugin.icon : null;
-  const color = selected && /^#[0-9a-f]{6}$/i.test(custom.color) ? custom.color : undefined;
+  const color = selected && typeof custom.color === "string" && /^#[0-9a-f]{6}$/i.test(custom.color) ? custom.color : undefined;
   const style = color && { color, background: color + "1a" };
   const glyph = Object.hasOwn(pluginGlyphs, preset) && pluginGlyphs[preset][1];
   return h("span", { class: "bc-avatar", style, "aria-hidden": "true" }, [

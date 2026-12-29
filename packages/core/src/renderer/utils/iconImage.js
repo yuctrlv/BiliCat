@@ -12,7 +12,7 @@ export function isIconURL(value) {
     case "png": return bytes.startsWith("\x89PNG\r\n\x1a\n");
     case "jpeg": return bytes.startsWith("\xff\xd8\xff");
     case "webp": return bytes.startsWith("RIFF") && bytes.slice(8, 12) === "WEBP";
-    case "svg+xml": return /^(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s/>]/.test(bytes);
+    case "svg+xml": return /^(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?:[^-]|-(?!-))*-->\s*)*<svg[\s/>]/.test(bytes);
   }
 }
 

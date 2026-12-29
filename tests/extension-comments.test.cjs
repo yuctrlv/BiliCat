@@ -60,12 +60,15 @@ test("商品蓝链和购物卡仅隐藏主楼置顶，保留普通说明、搜�
     return node;
   }
   const plain = add();
+  plain.data.content.message = '<script>alert(1)</script><bili-comment-goods-card>';
+  plain.data.content.jump_url = { "javascript:alert(1)": {}, "data:text/html,<svg>": {} };
   plain.shadowRoot.lastElementChild.innerHTML = '<a data-type="goods"></a>';
   const product = add({ goods_item_id: "123" });
   const card = add();
   const cards = [plain, product, card, add({ goods_prefetched_cache: {} }), add({ is_word_search: true }), add({ goods_item_id: "123" }, false)];
   const rich = card.shadowRoot.firstElementChild.shadowRoot.querySelector("bili-rich-text").attachShadow({ mode: "open" });
   await flush();
+  assert.equal(plain.shadowRoot.querySelector("script, bili-comment-goods-card"), null);
   assert.deepEqual(cards.map(hidden), [false, true, false, true, false, false]);
   rich.innerHTML = '<a data-type="goods">商品</a>';
   await flush();

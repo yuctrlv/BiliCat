@@ -1,6 +1,5 @@
 (function () {
   if (window.__bililoader_downloadEnhance) return;
-  window.__bililoader_downloadEnhance = true;
 
   // 解锁原生设置页"同时缓存视频个数"的大会员限制
   // 原生逻辑：选择 >1 时检查 vipStatus，非大会员弹出大会员引导
@@ -13,7 +12,7 @@
   // 原生代码在 requestBigVip 之前就 return 了，所以我们需要在 DOM 层面拦截
   // 在设置页的"同时缓存视频个数"下拉框选项上，绕过 VIP 检查直接设置
 
-  document.addEventListener('click', function (e) {
+  function click(e) {
     // 匹配下载数下拉框的选项
     var option = e.target.closest && e.target.closest('.download-num-dropdown .dropdown_select--option');
     if (!option) return;
@@ -34,5 +33,15 @@
 
     // 直接调用原生设置
     origCallNative('config/setDownloadConfig', { type: 'parallel', value: num });
-  }, true);
+  }
+  window.__bililoader_downloadEnhance = true;
+  const doc = document;
+  ctx.onActiveChange(active => {
+    if (active) doc.addEventListener("click", click, true);
+    else doc.removeEventListener("click", click, true);
+  });
+  ctx.onDispose(() => {
+    doc.removeEventListener("click", click, true);
+    delete window.__bililoader_downloadEnhance;
+  });
 })();

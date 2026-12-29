@@ -37,10 +37,9 @@ function prepareProfile() {
   }
 }
 
-function retireMergedPlugin() {
+function retireMergedPlugin(id) {
   const root = path.resolve(__dirname, "..");
   const plugins = path.join(root, "plugins");
-  const id = "bilicat-clean-feed";
   const old = path.join(plugins, id);
   if (!fs.existsSync(old)) return;
   // 只移动发布目录内的旧内置副本，不跟随联接，也不删除可能混入的用户文件。
@@ -76,7 +75,7 @@ function main() {
   if (linuxPort) return require("./install-linux.js")(dir);
   if (process.platform === "darwin") return require("./install-mac.js")(dir);
   const { version } = inject(resources);
-  retireMergedPlugin();
+  for (const id of ["theme-fix", "bilicat-clean-feed"]) retireMergedPlugin(id);
   console.log("BiliCat 已就绪，客户端基础版本 " + version + "。启动或完全重启哔哩哔哩即可生效。");
 }
 

@@ -250,3 +250,50 @@ test("先播放后挂载详情的 bwp-video 也能标记和空降，停用时撤
   await flush();
   assert.equal(document.querySelectorAll(".bc-copy-timestamp, style").length, 0);
 });
+
+test("损坏已看记录按最近一次有效播放去重，配额不足不丢旧数据，恢复后可再次记录", async t => {
+  const { store, playing } = await player(t);
+  const { readWatched } = await import("../plugins/bililoader-extension/src/modules/watched.js");
+  const key = "bilicat.watched.v1";
+  const ids = Array.from({ length: 2000 }, (_, i) => "BV" + String(i).padStart(10, "0"));
+  const raw = JSON.stringify([...ids, null, "bad", ids[0]]);
+  store.set(key, raw);
+  assert.deepEqual([...readWatched()], [...ids.slice(1), ids[0]]);
+  store.set(key, JSON.stringify([...ids, bv]));
+  playing();
+  assert.deepEqual(JSON.parse(store.get(key)), [...ids.slice(1), bv]);
+  store.set(key, raw);
+  const denied = t.mock.method(window.localStorage, "getItem", () => { throw new DOMException("denied", "SecurityError"); });
+  playing();
+  assert.equal(store.get(key), raw);
+  denied.mock.restore();
+  const full = t.mock.method(window.localStorage, "setItem", () => { throw new DOMException("full", "QuotaExceededError"); });
+  playing();
+  assert.equal(store.get(key), raw);
+  full.mock.restore();
+  playing();
+  assert.deepEqual(JSON.parse(store.get(key)), [...ids.slice(2), ids[0], bv]);
+  store.set(key, "[");
+  playing();
+  assert.deepEqual(JSON.parse(store.get(key)), [bv]);
+});
+
+test("损坏播放时间和伪造 BV 不复制，分 P 标题和搜索输入只作为文本", async t => {
+  const { video, copied, button, Event, flush } = await player(t, parts(titles, "module"));
+  const { ugc } = useStore();
+  const payload = '<img src=x onerror="alert(1)">';
+  ugc.pages[0].part = payload;
+  for (const time of [-1, Infinity, 1e30, NaN]) {
+    video.currentTime = time;
+    button().click();
+  }
+  ugc.bvid = ugc.videoData.View.bvid = "javascript:alert(1)";
+  video.currentTime = 1;
+  button().click();
+  assert.deepEqual(copied, []);
+  document.querySelector("li").textContent = "01";
+  await flush();
+  type(Event, payload);
+  assert.equal(count(), "1/5");
+  assert.equal(document.querySelector("img"), null);
+});

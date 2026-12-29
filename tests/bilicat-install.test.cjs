@@ -72,12 +72,13 @@ test("升级后仍按原格式还原带 BOM 和 CRLF 的校验文件", () => {
   assert.equal(fs.readFileSync(checksum, "utf8"), format(original));
 });
 
-test("同版本备份内容被替换时拒绝卸载并保留当前客户端", () => {
+test("同版本备份内容被替换时拒绝覆盖与卸载并保留当前客户端", () => {
   const { resources, archive, original } = client();
   inject(resources);
   const patched = fs.readFileSync(archive);
   original[original.length - 1] ^= 1;
   fs.writeFileSync(archive + ".original", original);
+  assert.throws(() => inject(resources), /不匹配/);
   assert.throws(() => uninstall(resources), /不匹配/);
   assert.deepEqual(fs.readFileSync(archive), patched);
 });
@@ -199,4 +200,108 @@ test("升级保留同名目录下的第三方插件", () => {
     env: { ...process.env, BILILOADER_PROFILE: path.join(dir, "profile") },
   });
   assert.equal(fs.readFileSync(manifest, "utf8"), text);
+});
+
+test("截断、内外头长度冲突和非十进制偏移均在写入前拒绝", () => {
+  const { resources, archive, checksum, original } = client();
+  const invalid = Buffer.from(original);
+  invalid.writeUInt32LE(0, 8);
+  const offset = Buffer.from(original.toString("latin1").replace('"offset":"0"', '"offset":" "'), "latin1");
+  for (const data of [original.subarray(0, 12), invalid, offset]) {
+    fs.writeFileSync(archive, data);
+    fs.writeFileSync(checksum, digest(data));
+    assert.throws(() => inject(resources), /无效/);
+    assert.deepEqual(fs.readFileSync(archive), data);
+    assert.equal(fs.existsSync(archive + ".original"), false);
+  }
+});
+
+test("初装校验替换失败恢复先前备份和校验字节，换解压路径重装仍可还原", t => {
+  const { resources, archive, checksum, original, bundle } = client();
+  const backup = archive + ".original";
+  fs.writeFileSync(backup, "旧版本备份");
+  const rename = fs.renameSync;
+  const busy = t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === checksum) throw Error("校验占用");
+    rename(from, to);
+  });
+  assert.throws(() => inject(resources), /占用/);
+  assert.deepEqual(fs.readFileSync(archive), original);
+  assert.equal(fs.readFileSync(checksum, "utf8"), digest(original));
+  assert.equal(fs.readFileSync(backup, "utf8"), "旧版本备份");
+  busy.mock.restore();
+  const alternate = require(path.join(bundle, "scripts/inject.js"));
+  for (let i = 0; i < 3; i++) {
+    inject(resources);
+    alternate.inject(resources);
+    alternate.inject(resources);
+    assert.deepEqual(fs.readFileSync(backup), original);
+    uninstall(resources);
+    assert.deepEqual(fs.readFileSync(archive), original);
+    assert.equal(fs.readFileSync(checksum, "utf8"), digest(original));
+    assert.deepEqual(fs.readdirSync(resources).sort(), ["app-asar.sha256", "app.asar"]);
+  }
+});
+
+test("旧主题补丁只移出有内置身份的副本，重复覆盖保留原文件", () => {
+  const { dir, bundle } = client();
+  const id = "theme-fix";
+  const old = path.join(bundle, "plugins", id);
+  fs.mkdirSync(old, { recursive: true });
+  const run = () => execFileSync(process.execPath, [path.join(bundle, "scripts/install.js"), "--app", dir], {
+    env: { ...process.env, BILILOADER_PROFILE: path.join(dir, "profile") },
+  });
+  const manifest = path.join(old, "manifest.json");
+  fs.writeFileSync(manifest, JSON.stringify({ id, author: "third-party" }));
+  run();
+  assert.ok(fs.existsSync(manifest));
+  const data = JSON.stringify({ id, author: "BiliCat" });
+  fs.writeFileSync(manifest, data);
+  run();
+  run();
+  assert.ok(!fs.existsSync(old));
+  const backups = fs.readdirSync(bundle).filter(name => name.endsWith(".bak"));
+  assert.equal(backups.length, 1);
+  assert.equal(fs.readFileSync(path.join(bundle, backups[0], "manifest.json"), "utf8"), data);
+});
+
+test("发布摘要无法替换时旧包与旧摘要保持一致，重试发布只更新对应文件", async t => {
+  const { publishArchive } = await import("../scripts/pack-release.mjs");
+  const out = fs.mkdtempSync(path.join(root, "release-"));
+  const name = "BiliLoader-v1.0.0.zip";
+  const archive = path.join(out, name);
+  const sums = path.join(out, "SHA256SUMS.txt");
+  fs.writeFileSync(archive, "old");
+  fs.writeFileSync(sums, "old digest");
+  const stage = () => {
+    const file = path.join(fs.mkdtempSync(path.join(out, "stage-")), name);
+    fs.writeFileSync(file, "new");
+    return file;
+  };
+  const rename = fs.renameSync;
+  const lock = t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === sums) throw Error("只读");
+    rename(from, to);
+  });
+  assert.throws(() => publishArchive(stage(), out), /只读/);
+  assert.equal(fs.readFileSync(archive, "utf8"), "old");
+  assert.equal(fs.readFileSync(sums, "utf8"), "old digest");
+  lock.mock.restore();
+  publishArchive(stage(), out);
+  assert.equal(fs.readFileSync(archive, "utf8"), "new");
+  assert.equal(fs.readFileSync(sums, "utf8"), digest("new") + "  " + name + "\n");
+  assert.ok(!fs.readdirSync(out).some(file => file.startsWith(".previous-")));
+});
+
+test("缺少原版备份时不误报覆盖成功，也不破坏可启动的现有入口", () => {
+  const { resources, archive, checksum } = client();
+  inject(resources);
+  const patched = fs.readFileSync(archive);
+  fs.unlinkSync(archive + ".original");
+  for (const operation of [inject, uninstall]) {
+    assert.throws(() => operation(resources), /备份/);
+    assert.deepEqual(fs.readFileSync(archive), patched);
+    assert.equal(fs.readFileSync(checksum, "utf8"), digest(patched));
+    assert.equal(fs.existsSync(archive + ".original"), false);
+  }
 });

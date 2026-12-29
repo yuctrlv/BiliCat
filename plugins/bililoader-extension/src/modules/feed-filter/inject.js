@@ -5,9 +5,11 @@
   var FEED_API = 'top/feed/rcmd';
   var origFetch = window.fetch;
 
-  window.fetch = function (url) {
+  let active = true;
+  ctx.onActiveChange?.(value => { active = value; });
+  const filterFetch = window.fetch = function (url) {
     var result = origFetch.apply(this, arguments);
-    if (!String(url?.url ?? url).includes(FEED_API)) return result;
+    if (!active || !String(url?.url ?? url).includes(FEED_API)) return result;
 
     const { get } = ctx.config;
     var hasAnyFilter = get("filter-ad") || get("filter-rocket-ad") ||
@@ -21,6 +23,7 @@
     return result.then(function (resp) {
       var clone = resp.clone();
       return clone.json().then(function (data) {
+        if (!active) return resp;
         if (data.data && data.data.item) {
           data.data.item = data.data.item.filter(function (item) {
             if (item.goto === 'ad') {
@@ -46,13 +49,21 @@
     });
   };
 
-  var regexCache = {};
+  ctx.onDispose?.(() => {
+    active = false;
+    if (window.fetch === filterFetch) window.fetch = origFetch;
+    delete window.__bililoader_feedFilter;
+  });
+
+  const regexCache = new Map();
 
   function getRegex(pattern) {
-    if (!regexCache[pattern]) {
-      try { regexCache[pattern] = new RegExp(pattern, 'i'); } catch (e) { regexCache[pattern] = null; }
+    if (typeof pattern !== "string" || !pattern) return null;
+    if (!regexCache.has(pattern)) {
+      if (regexCache.size >= 256) regexCache.delete(regexCache.keys().next().value);
+      try { regexCache.set(pattern, new RegExp(pattern, 'i')); } catch { regexCache.set(pattern, null); }
     }
-    return regexCache[pattern];
+    return regexCache.get(pattern);
   }
 
   function matchList(text, list, useRegex) {

@@ -233,3 +233,93 @@ test("子帧正在关闭时仍向同窗其他帧同步已保存配置", t => {
   patchConfig(id, { active: false });
   assert.deepEqual(received, [[id, { active: false }]]);
 });
+
+test("同窗连续 100 次写入在广播缺席时保留最后快照，失败不阻断后续保存", async () => {
+  const { ConfigManager } = await import("../packages/core/src/renderer/utils/config.js");
+  let disk = {};
+  const config = new ConfigManager({
+    read: () => disk, onChange: () => () => {},
+    async patch(data) {
+      if (data.index === 42) throw Error("只读");
+      return disk = { ...disk, ...data };
+    },
+  });
+  await config.load();
+  const tasks = Array.from({ length: 100 }, (_, index) => config.set("index", index));
+  const results = await Promise.allSettled(tasks);
+  assert.deepEqual(results.flatMap((r, i) => r.status === "rejected" ? [i] : []), [42]);
+  assert.equal(disk.index, 99);
+  assert.equal(config.get("index"), 99);
+});
+
+test("不可表示的顶层字段拒绝整批保存，保留旧文件和其他有效字段", async () => {
+  const { ConfigManager } = await import("../packages/core/src/renderer/utils/config.js");
+  const config = new ConfigManager(clientFrame("index.html").runtime.management.config);
+  await config.load();
+  await config.set("value", 3);
+  for (const value of [undefined, () => {}, Symbol(), 2n]) {
+    await assert.rejects(config.patch({ value, extra: true }));
+    assert.throws(() => patchConfig("", { value, extra: true }));
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(BiliLoader.path.config)), { value: 3 });
+});
+
+test("带 BOM 的配置保留已有字段，写入被拒不残留临时文件", async t => {
+  const file = BiliLoader.path.config;
+  fs.writeFileSync(file, '\uFEFF{"enabled":false,"other":42}');
+  const { ConfigManager } = await import("../packages/core/src/renderer/utils/config.js");
+  const config = new ConfigManager(clientFrame("index.html").runtime.management.config);
+  await config.load();
+  assert.equal(config.get("other"), 42);
+  const write = fs.writeFileSync;
+  const denied = t.mock.method(fs, "writeFileSync", (path, ...args) => {
+    if (path.startsWith(file + ".")) throw Object.assign(Error("只读"), { code: "EACCES" });
+    write(path, ...args);
+  });
+  await assert.rejects(config.set("enabled", true), { code: "EACCES" });
+  assert.equal(config.get("enabled"), false);
+  assert.deepEqual(fs.readdirSync(BiliLoader.path.profile), ["config.json"]);
+  denied.mock.restore();
+  await config.set("enabled", true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { enabled: true, other: 42 });
+});
+
+test("上一轮延迟读取失败不能清空重新加载后的设置和订阅", async () => {
+  const { ConfigManager } = await import("../packages/core/src/renderer/utils/config.js");
+  const pending = Promise.withResolvers();
+  let first = true;
+  const store = new ConfigManager({
+    read: () => first ? pending.promise : { n: 2 }, onChange: () => () => {},
+  });
+  const loading = store.load();
+  store.dispose();
+  first = false;
+  await store.load();
+  pending.reject(Error("旧窗口已关闭"));
+  await assert.rejects(loading, /旧窗口/);
+  assert.equal(store.get("n"), 2);
+});
+
+test("两个窗口交错保存 100 次，所有独立字段均落盘且两端最终值一致", async t => {
+  const { ConfigManager } = await import("../packages/core/src/renderer/utils/config.js");
+  const id = "burst";
+  fixture(path.join(BiliLoader.path.plugins, id), id, "1.0.0");
+  loadPluginsIfEnabled();
+  const windows = ["index.html", "player.html"].map(page => {
+    const { runtime } = clientFrame(page);
+    const controller = new AbortController();
+    const config = new ConfigManager(runtime.pluginBindings(id, controller.signal).config);
+    t.after(() => { config.dispose(); controller.abort(); });
+    return config;
+  });
+  await Promise.all(windows.map(config => config.load()));
+  const expected = {};
+  const writes = Array.from({ length: 100 }, (_, i) => {
+    expected["key" + i] = i;
+    return windows[i % 2].patch({ ["key" + i]: i, ["last" + (i % 2)]: i });
+  });
+  await Promise.all(writes);
+  Object.assign(expected, { last0: 98, last1: 99 });
+  assert.deepEqual(readConfig(id), expected);
+  for (const config of windows) for (const [key, value] of Object.entries(expected)) assert.equal(config.get(key), value);
+});

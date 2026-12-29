@@ -14,7 +14,9 @@
   var MEDIA_RE = /(?:bilivideo|acgvideo)\.(?:com|cn)|edge\.mountaintoys\.cn|akamaized\.net/;
   var IGNORE_HOST_RE = /^(?:bvc|data|pbp|api)/;
 
-  function targetHost() { return ctx.config.get('custom-cdn-video') || ''; }
+  let active = true;
+  ctx.onActiveChange?.(value => { active = value; });
+  function targetHost() { return active && ctx.config.get('custom-cdn-video') || ''; }
   function forceReplace() { return !!ctx.config.get('custom-cdn-video-force'); }
 
   function replaceHost(url, host) {
@@ -75,12 +77,12 @@
   var origOpen = XMLHttpRequest.prototype.open;
   var origSend = XMLHttpRequest.prototype.send;
 
-  XMLHttpRequest.prototype.open = function (method, url) {
+  const open = XMLHttpRequest.prototype.open = function (method, url) {
     this.__blPlayurl = isPlayurl(url);
     return origOpen.apply(this, arguments);
   };
 
-  XMLHttpRequest.prototype.send = function () {
+  const send = XMLHttpRequest.prototype.send = function () {
     if (this.__blPlayurl) {
       var xhr = this;
       var cache = null;
@@ -110,7 +112,7 @@
   };
 
   var origFetch = window.fetch;
-  window.fetch = function (input) {
+  const fetchMedia = window.fetch = function (input) {
     var url = typeof input === 'string' ? input : (input && input.url);
     var result = origFetch.apply(this, arguments);
     if (!isPlayurl(url)) return result;
@@ -124,4 +126,11 @@
       }).catch(function () { return resp; });
     });
   };
+  ctx.onDispose?.(() => {
+    active = false;
+    if (window.fetch === fetchMedia) window.fetch = origFetch;
+    if (XMLHttpRequest.prototype.open === open) XMLHttpRequest.prototype.open = origOpen;
+    if (XMLHttpRequest.prototype.send === send) XMLHttpRequest.prototype.send = origSend;
+    delete window.__bililoader_customCdn;
+  });
 })();

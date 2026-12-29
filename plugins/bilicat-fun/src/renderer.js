@@ -46,6 +46,11 @@ function mountPaws(ctx) {
 }
 
 export function onReady(ctx) {
+  if (ctx.whileActive) ctx.whileActive(mount);
+  else mount(ctx);
+}
+
+function mount(ctx) {
   mountBadges(ctx);
   mountPaws(ctx);
   mountRegistration(ctx);
@@ -54,7 +59,9 @@ export function onReady(ctx) {
 }
 
 export function onPageLoaded(url, ctx) {
-  if (url.includes("#/page/settings")) mountAccount(ctx);
+  if (!url.includes("#/page/settings")) return;
+  if (ctx.whileActive) ctx.whileActive(mountAccount);
+  else mountAccount(ctx);
 }
 
 export function onSettingsPageLoaded(view, { config, ipc, onDispose }) {

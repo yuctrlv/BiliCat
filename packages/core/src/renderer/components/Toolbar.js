@@ -1,5 +1,5 @@
-const style = document.createElement("style");
-style.textContent = `
+const styles = new WeakMap();
+const css = `
   .bl-toolbar {
     position: absolute;
     bottom: 20px;
@@ -38,7 +38,16 @@ style.textContent = `
 
 export class Toolbar {
   constructor({ container, label, autoHideMs = 0 }) {
-    if (!style.isConnected) document.head.appendChild(style);
+    let shared = styles.get(document);
+    if (!shared) {
+      const style = document.createElement("style");
+      style.textContent = css;
+      shared = { style, count: 0 };
+      styles.set(document, shared);
+    }
+    if (!shared.style.isConnected) document.head.appendChild(shared.style);
+    shared.count++;
+    this.shared = shared;
     this.element = document.createElement("div");
     this.element.className = "bl-toolbar";
     this.element.setAttribute("role", "toolbar");
@@ -90,6 +99,8 @@ export class Toolbar {
   }
 
   dispose() {
+    if (this.listeners.signal.aborted) return;
+    if (--this.shared.count === 0) this.shared.style.remove();
     this.listeners.abort();
     clearTimeout(this.idleTimer);
     this.element.remove();

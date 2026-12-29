@@ -24,6 +24,7 @@ function installStyles() {
     .bl-image-scale { width: 56px; font-variant-numeric: tabular-nums; }
   `;
   document.head.appendChild(style);
+  return style;
 }
 
 async function readPng(url) {
@@ -83,6 +84,7 @@ function clamp(value, min, max) {
 function createViewer(picture) {
   const screen = picture.parentElement;
   const gallery = screen.parentElement;
+  const originalTransform = picture.style.transform;
   let scale = 1;
   let angle = 0;
   let x = 0;
@@ -260,7 +262,8 @@ function createViewer(picture) {
     listeners.abort();
     observer.disconnect();
     toolbar.dispose();
-    picture.style.removeProperty("transform");
+    if (originalTransform) picture.style.transform = originalTransform;
+    else picture.style.removeProperty("transform");
   }
 
   return { picture, dispose };
@@ -287,8 +290,13 @@ function bindGallery(screen, onDispose) {
   });
 }
 
-export function onReady({ onDispose }) {
-  installStyles();
+export function onReady(ctx) {
+  ctx.whileActive(mount);
+}
+
+function mount({ onDispose }) {
+  const style = installStyles();
+  onDispose(() => style.remove());
   const screen = document.querySelector(SCREEN);
   if (screen) {
     bindGallery(screen, onDispose);

@@ -7,7 +7,7 @@ const known = new Set([
 ]);
 
 function version(value) {
-  return typeof value === "string" && /^v?\d+(?:\.\d+){1,3}(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$/.test(value)
+  return typeof value === "string" && /^v?\d{1,5}(?:\.\d{1,5}){1,3}(?:-(?:alpha|beta|rc)(?:\.\d{1,5})?)?$/.test(value)
     ? value : "未知";
 }
 

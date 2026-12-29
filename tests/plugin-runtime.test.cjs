@@ -413,6 +413,8 @@ test("诊断导出在启动队列清空后保留安全事件，文件和复制�
   assert.match(text, /异常：.*bilicat-fun/);
   electron.app.getVersion = () => "1.2.3 private@example.org";
   assert.doesNotMatch(await management.exportDiagnostics(false), /private@example/);
+  electron.app.getVersion = () => "1.2.87654321";
+  assert.doesNotMatch(await management.exportDiagnostics(false), /87654321/);
   assert.doesNotMatch(text, /cookie|SESSDATA|secret|authorization|bearer|sensitive|87654321|private|alice|bob|https?:|@/i);
 });
 

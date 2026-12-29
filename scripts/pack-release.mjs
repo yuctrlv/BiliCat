@@ -114,11 +114,13 @@ function runSyntaxChecks() {
 }
 
 function copyFiltered(src, dest) {
-  const stat = fs.statSync(src);
+  const stat = fs.lstatSync(src);
+  if (stat.isSymbolicLink()) throw new Error("发布目录不允许符号链接或联接：" + src);
   if (stat.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-      if (IGNORED_COPY_NAMES.has(entry.name)) continue;
+      if (IGNORED_COPY_NAMES.has(entry.name) || entry.name.startsWith(".bilicat-")) continue;
+      if (src === path.join(ROOT, "plugins") && ["theme-fix", "bilicat-clean-feed"].includes(entry.name)) continue;
       copyFiltered(path.join(src, entry.name), path.join(dest, entry.name));
     }
     return;
@@ -143,7 +145,6 @@ function writeReleasePackageJson(destPath) {
 }
 
 function createZipArchive(stageParent, folderName, zipPath) {
-  fs.rmSync(zipPath, { force: true });
   if (process.platform === "win32") {
     // Windows tar 可能按系统代码页写入中文文件名。显式标记 ZIP 条目为 UTF-8。
     const powershell = path.join(
@@ -194,8 +195,8 @@ function main() {
   console.log(`版本校验通过: ${tag} (${version})`);
   const installer = "BiliCat安装器.exe";
   const binary = fs.readFileSync(path.join(ROOT, installer));
-  const pe = binary.readUInt32LE(60);
-  if (binary.length >= 100000 || binary.readUInt16LE() !== 0x5a4d ||
+  const pe = binary.length >= 64 ? binary.readUInt32LE(60) : 0;
+  if (pe < 64 || pe + 94 > binary.length || binary.length >= 100000 || binary.readUInt16LE() !== 0x5a4d ||
       binary.readUInt32LE(pe) !== 0x4550 || binary.readUInt16LE(pe + 92) !== 2 ||
       !binary.includes(Buffer.from("BiliCatInstaller"))) {
     throw new Error("请先运行 scripts/build-installer.ps1 生成有效的 Windows 图形安装器");
@@ -209,16 +210,13 @@ function main() {
   if (options.checkOnly) return;
 
   const releaseName = `BiliLoader-${tag}`;
-  const stageRoot = path.join(options.outDir, "_stage");
+  fs.mkdirSync(options.outDir, { recursive: true });
+  const stageRoot = fs.mkdtempSync(path.join(options.outDir, ".bilicat-"));
   const releaseDir = path.join(stageRoot, releaseName);
   const zipName = `${releaseName}.zip`;
   const zipPath = path.join(options.outDir, zipName);
-  const sumsPath = path.join(options.outDir, "SHA256SUMS.txt");
-
-  fs.rmSync(stageRoot, { recursive: true, force: true });
-  fs.mkdirSync(releaseDir, { recursive: true });
-
   try {
+    fs.mkdirSync(releaseDir);
     writeReleasePackageJson(path.join(releaseDir, "package.json"));
     for (const file of [installer, "README.md", "docs/assets", "LICENSE", "THIRD_PARTY_NOTICES.md", "setup.cmd", "uninstall.cmd", "setup.sh"]) {
       copyFiltered(path.join(ROOT, file), path.join(releaseDir, file));
@@ -247,10 +245,9 @@ function main() {
       );
     }
 
-    createZipArchive(stageRoot, releaseName, zipPath);
-    const digest = sha256File(zipPath);
-    fs.writeFileSync(sumsPath, `${digest}  ${zipName}\n`, "utf8");
-
+    const stagedZip = path.join(stageRoot, zipName);
+    createZipArchive(stageRoot, releaseName, stagedZip);
+    const digest = publishArchive(stagedZip, options.outDir);
     const sizeKb = (fs.statSync(zipPath).size / 1024).toFixed(1);
     console.log(`已生成发布包: ${path.relative(ROOT, zipPath)} (${sizeKb} KB)`);
     console.log(`SHA256: ${digest}`);
@@ -259,9 +256,38 @@ function main() {
   }
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`打包失败: ${error.message}`);
-  process.exitCode = 1;
+// 新包校验完成后才替换旧包。摘要替换失败时还原同版本的旧 ZIP。
+export function publishArchive(stagedZip, outDir) {
+  const zipName = path.basename(stagedZip);
+  const dest = path.join(outDir, zipName);
+  const digest = sha256File(stagedZip);
+  const sums = path.join(path.dirname(stagedZip), "SHA256SUMS.txt");
+  fs.writeFileSync(sums, digest + "  " + zipName + "\n", { flag: "wx" });
+  const previous = fs.existsSync(dest) && path.join(outDir, ".previous-" + crypto.randomUUID());
+  if (previous) {
+    if (!fs.lstatSync(dest).isFile()) throw new Error("发布包目标不是普通文件");
+    fs.copyFileSync(dest, previous, fs.constants.COPYFILE_EXCL);
+  }
+  let replaced = false;
+  try {
+    fs.renameSync(stagedZip, dest);
+    replaced = true;
+    fs.renameSync(sums, path.join(outDir, "SHA256SUMS.txt"));
+  } catch (error) {
+    if (replaced && previous) fs.renameSync(previous, dest);
+    else if (replaced) fs.unlinkSync(dest);
+    else if (previous) fs.unlinkSync(previous);
+    throw error;
+  }
+  if (previous) fs.unlinkSync(previous);
+  return digest;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`打包失败: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

@@ -13,7 +13,8 @@ export const onReady = async (ctx) => {
   };
 };
 
-function showAccountDialog() {
+function showAccountDialog(signal) {
+  if (signal.aborted) return;
   const { Notification, ConfirmDialog } = window.BiliComponents;
   const { h, render } = Vue;
 
@@ -23,14 +24,17 @@ function showAccountDialog() {
   let accounts = [];
   let currentMid = null;
   let visible = true;
+  signal.addEventListener("abort", hide, { once: true });
 
   function hide() {
+    visible = false;
+    signal.removeEventListener("abort", hide);
     render(null, wrapper);
   }
 
   async function refresh() {
     accounts = await ipc.invoke("getAccounts");
-    currentMid = await ipc.invoke("getCurrentMid");
+    if (visible) currentMid = await ipc.invoke("getCurrentMid");
   }
 
   function renderDialog() {
@@ -53,7 +57,7 @@ function showAccountDialog() {
                 }
               });
             },
-          }).show();
+          }).show({ signal });
         },
       }, [
         h("img", {
@@ -81,9 +85,9 @@ function showAccountDialog() {
                   onConfirm: async () => {
                     hide();
                     await ipc.invoke("removeAccount", account.mid);
-                    showAccountDialog();
+                    showAccountDialog(signal);
                   },
-                }).show();
+                }).show({ signal });
               },
             }, [h("span", { innerHTML: icons.logout })]),
       ]);
@@ -98,7 +102,7 @@ function showAccountDialog() {
           content: "添加新账号后需要重启客户端，是否继续？",
           confirmText: "继续",
           onConfirm: async () => { await ipc.invoke("addAccount"); },
-        }).show();
+        }).show({ signal });
       },
     }, [
       h("div", {
@@ -129,17 +133,22 @@ function showAccountDialog() {
     render(dialogVNode, wrapper);
   }
 
-  refresh().then(() => renderDialog());
+  refresh().then(() => {
+    if (visible) renderDialog();
+  }).catch(error => {
+    hide();
+    if (!signal.aborted) new Notification({ title: "读取账号失败", content: error.message }).show();
+  });
 }
 
-async function injectAccountSwitcher() {
+async function injectAccountSwitcher({ signal, onDispose }) {
   const loginItem = document.querySelector(".settings_content--item.login-item");
   if (!loginItem) return;
   if (loginItem.querySelector(".bl-account-switcher")) return;
 
   // 游客状态不显示
   const currentMid = await ipc.invoke("getCurrentMid");
-  if (!currentMid) return;
+  if (!currentMid || signal.aborted || !loginItem.isConnected || loginItem.querySelector(".bl-account-switcher")) return;
 
   const container = document.createElement("div");
   container.className = "bl-account-switcher";
@@ -149,10 +158,14 @@ async function injectAccountSwitcher() {
   const { h, render } = Vue;
   render(h(app.__vue_app__.component("VButton"), {
     text: "切换账号",
-    onClick: () => showAccountDialog(),
+    onClick: () => showAccountDialog(signal),
   }), container);
 
-  ipc.invoke("saveCurrentAccount");
+  onDispose(() => {
+    render(null, container);
+    container.remove();
+  });
+  await ipc.invoke("saveCurrentAccount");
 }
 
 function injectStyles() {
@@ -166,18 +179,25 @@ function injectStyles() {
     .bl-account-item:hover .bl-account-remove { opacity: 1; }
   `;
   document.head.appendChild(style);
+  return style;
 }
 
-export const onPageLoaded = (url, { onDispose }) => {
-  if (!url.includes("#/page/settings")) return;
-  injectStyles();
+export const onPageLoaded = (url, ctx) => {
+  if (url.includes("#/page/settings")) ctx.whileActive(mount);
+};
+
+function mount(ctx) {
+  const style = injectStyles();
+  ctx.onDispose(() => style?.remove());
   const observer = new MutationObserver(tryInject);
   function tryInject() {
     if (!document.querySelector(".settings_content--item.login-item")) return;
     observer.disconnect();
-    injectAccountSwitcher();
+    injectAccountSwitcher(ctx).catch(error => {
+      if (!ctx.signal.aborted) window.BiliComponents.Toast.show({ content: "读取账号失败：" + error.message });
+    });
   }
   observer.observe(document.body, { childList: true, subtree: true });
-  onDispose(() => observer.disconnect());
+  ctx.onDispose(() => observer.disconnect());
   tryInject();
-};
+}

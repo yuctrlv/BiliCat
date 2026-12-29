@@ -5,21 +5,25 @@ export class ConfigManager {
     this.loaded = false;
     this._listeners = new Set();
     this._revision = 0;
+    this._generation = 0;
+    this._writes = Promise.resolve();
   }
 
   async load() {
     this._unsubscribe ??= this.store.onChange(config => this.applyRemoteConfig(config));
     const revision = this._revision;
+    const generation = this._generation;
     try {
       const config = await this.store.read();
       if (revision === this._revision) this.applyRemoteConfig(config);
     } catch (error) {
-      this.dispose();
+      if (this._generation === generation && revision === this._revision) this.dispose();
       throw error;
     }
   }
 
   dispose() {
+    this._generation++;
     this._unsubscribe?.();
     this._unsubscribe = null;
     this._listeners.clear();
@@ -38,11 +42,22 @@ export class ConfigManager {
 
   async patch(changes) {
     if (!this.loaded) throw new Error("配置尚未加载");
-    const revision = this._revision;
-    // 在跨上下文之前按配置文件的 JSON 格式取快照，去掉 Vue 的嵌套代理。
-    const saved = await this.store.patch(JSON.parse(JSON.stringify(changes)));
-    // 广播可能比 invoke 的响应更早到达。
-    if (revision === this._revision) this.applyRemoteConfig(saved);
+    // 入队前取快照。嵌套代理沿用 JSON 语义，但不能静默丢掉整项设置。
+    const snapshot = JSON.parse(JSON.stringify(changes));
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+        Object.keys(changes).some(key => !Object.hasOwn(snapshot, key))) {
+      throw new Error("无效的配置变更");
+    }
+    const generation = this._generation;
+    const write = this._writes.then(async () => {
+      if (generation !== this._generation) throw new Error("配置已释放");
+      const revision = this._revision;
+      const saved = await this.store.patch(snapshot);
+      // 广播可能比 invoke 的响应更早到达。
+      if (revision === this._revision) this.applyRemoteConfig(saved);
+    });
+    this._writes = write.catch(() => {});
+    return write;
   }
 
   applyRemoteConfig(remoteConfig) {

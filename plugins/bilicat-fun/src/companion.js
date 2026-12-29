@@ -30,10 +30,10 @@ export function summary(clock = {}, now = new Date()) {
 
 export function reward(prev, next, config) {
   if (!prev || !next || !config.get("track")) return;
-  const milestone = [1, 10, 50, 100].find(h => prev.total < h * 3600000 && next.total >= h * 3600000);
+  const milestone = [1, 10, 50, 100].find(h => duration(prev.total) < h * 3600000 && duration(next.total) >= h * 3600000);
   const messages = [];
   if (milestone && config.get("milestones")) messages.push("一起度过了 " + milestone + " 小时，纪念一下喵！");
-  if (config.get("stretch") && prev.streak < 3600000 && next.streak >= 3600000) messages.push("喝口水伸个懒腰吧～");
+  if (config.get("stretch") && duration(prev.streak) < 3600000 && duration(next.streak) >= 3600000) messages.push("喝口水伸个懒腰吧～");
   return messages.join(" ");
 }
 

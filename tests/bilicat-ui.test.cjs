@@ -151,7 +151,9 @@ test("插件图标和配色跨配置重载保留，非法来源不落盘，重�
   await savePluginIcon(config, "one", preset);
   await savePluginIcon(config, "two", svg);
   for (const value of ["javascript:alert(1)", "data:text/html;base64,PHN2Zy8+", "data:image/png;base64,AAAA",
-    "data:image/svg+xml;base64," + btoa("<svg>" + " ".repeat(131072)), { ...preset, color: "url(x)" }]) {
+    "data:image/svg+xml;base64," + btoa("<svg>" + " ".repeat(131072)), { ...preset, color: "url(x)" },
+    { ...preset, preset: ["theme-fix"] }, { ...preset, color: ["#abcdef"] },
+    "https://other.example/icon.png", "data:image/svg+xml;base64," + btoa("<!-- a--b <!-- --> <svg/>")]) {
     await assert.rejects(savePluginIcon(config, "two", value));
   }
   const icons = readConfig().pluginCustomIcons;
@@ -805,6 +807,7 @@ test("老板键卡片延迟挂载和重建时只有一个入口，点击清空�
   assert.equal(show.mock.callCount(), 1);
   scope.abort();
   dispose();
+  attach();
   assert.equal(card.children.length, 0);
 });
 
@@ -981,4 +984,29 @@ test("合并净化后按首页、视频、直播检索并独立保存，清空�
   assert.deepEqual([...store], [["other", "keep"]]);
   plugin.abort();
   dispose();
+});
+
+test("图标弹窗在离页后不会迟到挂载，正常关闭后解除页面监听，插件名始终为纯文本", async t => {
+  const { editPluginIcon } = await import("../packages/core/src/renderer/views/PluginIconDialog.js");
+  const { getEventListeners } = require("node:events");
+  const old = { window: global.window, app: global.app, render: Vue.render };
+  t.after(() => { global.window = old.window; global.app = old.app; Vue.render = old.render; });
+  global.app = { __vue_app__: { component: name => name, _context: {} } };
+  global.window = { app };
+  let dialog;
+  Vue.render = node => { dialog = node; };
+  const config = { get: () => ({}) };
+  const plugin = { id: "demo", name: "<svg onload=alert(1)>" };
+  const closing = new AbortController();
+  const opening = editPluginIcon(plugin, config, closing.signal);
+  closing.abort();
+  await opening;
+  assert.ok(!dialog);
+  const scope = new AbortController();
+  for (let i = 0; i < 3; i++) {
+    await editPluginIcon(plugin, config, scope.signal);
+    assert.equal(dialog.children.default().children[0].children, "自定义图标 · " + plugin.name);
+    dialog.props["onUpdate:visible"](false);
+    assert.equal(getEventListeners(scope.signal, "abort").length, 0);
+  }
 });

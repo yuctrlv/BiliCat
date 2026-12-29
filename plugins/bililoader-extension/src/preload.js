@@ -5,15 +5,19 @@ if (window === window.top && location.pathname === "/index.html") {
     "filter-rocket-ad": ".bili-video-card__stats__ad-icon",
   };
   const removers = new Map();
+  let active;
   function update(key, enabled) {
     if (!Object.hasOwn(selectors, key)) return;
     removers.get(key)?.();
     removers.delete(key);
-    if (enabled) removers.set(key, ctx.insertCSS(
+    if (active && enabled) removers.set(key, ctx.insertCSS(
       `html .home_recommends .app_home--video.row > .app_home--video-item:has(${selectors[key]}) { display: none !important; }`
     ));
   }
-  for (const key of Object.keys(selectors)) update(key, ctx.config.get(key));
+  ctx.onActiveChange(value => {
+    active = value;
+    for (const key of Object.keys(selectors)) update(key, ctx.config.get(key));
+  });
   ctx.config.onChange(update);
 }
 

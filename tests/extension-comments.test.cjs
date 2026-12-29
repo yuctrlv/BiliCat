@@ -4,13 +4,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { BiliLoader, loadPluginsIfEnabled, manager, startPreloads } = require("./helpers.cjs");
 
-const id = "bilicat-clean-feed";
+const id = "bililoader-extension";
 async function setup(t) {
   fs.cpSync(path.resolve(__dirname, "../plugins", id), path.join(BiliLoader.path.plugins, id), { recursive: true });
   loadPluginsIfEnabled();
   assert.ok(BiliLoader.pluginOrder.includes(id));
   const { jobs, worlds, ipc } = await startPreloads(t, { pageName: "index.html" });
-  await jobs.get(id);
+  assert.equal(await jobs.get(id), null);
   const world = worlds.get(0);
   // Linkedom 的 childList 会额外传递属性变动，模拟影子树未订阅属性时的浏览器行为。
   world.MutationObserver = class extends world.MutationObserver {
@@ -22,7 +22,7 @@ async function setup(t) {
   let next = 0;
   world.requestAnimationFrame = fn => { frames.set(++next, fn); return next; };
   world.cancelAnimationFrame = key => frames.delete(key);
-  const values = { ...require("../plugins/bilicat-clean-feed/defaults.json") };
+  const values = { ...require("../plugins/bililoader-extension/defaults.json") };
   return {
     document: world.document,
     set(key, value) {
@@ -42,50 +42,6 @@ function hidden(node) {
   return [...node.getRootNode().querySelectorAll("style")].some(style =>
     [...style.sheet.cssRules].some(rule => rule.style.display === "none" && node.matches(rule.selectorText)));
 }
-
-test("推荐流只过滤充电专属，保留同名标题、抢先看、测量卡与其他页面", async t => {
-  const { document, flush, set, stop } = await setup(t);
-  const card = text => `<div class="app_home--video-item hide"><div class="bili-video-card">
-    <h3>充电专属</h3><div class="bili-video-card__icon-charge">${text}</div></div></div>`;
-  const paid = card(" 充电专属 ");
-  document.body.innerHTML = `<div class="home_recommends">
-    <div class="app_home--video row">${paid}${card("抢先看")}${card("")}${card("")}</div>
-    <div class="app_home--video row p_absolute">${paid}</div></div>${paid}`;
-  const cards = [...document.querySelectorAll(".app_home--video-item")];
-  cards[3].firstElementChild.__vueParentComponent = { props: { info: { elec_arc_type: 1 } } };
-  const original = document.body.innerHTML;
-  await flush();
-  assert.deepEqual(cards.map(hidden), [true, false, false, true, false, false]);
-  set("hide-charge", false);
-  assert.equal(document.body.innerHTML, original);
-  set("hide-charge", true);
-  cards[0].querySelector(".bili-video-card__icon-charge").textContent = "抢先看";
-  await flush();
-  assert.equal(hidden(cards[0]), false);
-  stop();
-  assert.equal(document.querySelector("style"), null);
-});
-
-test("直播默认显示，开启后仅过滤推荐直播，关闭和停用恢复", async t => {
-  const { document, flush, set } = await setup(t);
-  const live = '<div class="app_home--video-item"><div class="bili-live-card"></div></div>';
-  document.body.innerHTML = `<div class="home_recommends"><div class="app_home--video row">
-    ${live}<div class="app_home--video-item"><div class="bili-video-card">直播回放</div></div>
-    </div></div>${live}`;
-  const cards = [...document.querySelectorAll(".app_home--video-item")];
-  const initial = document.body.innerHTML;
-  await flush();
-  assert.ok(!cards.some(hidden));
-  set("hide-live", true);
-  assert.deepEqual(cards.map(hidden), [true, false, false]);
-  set("hide-live", false);
-  assert.equal(document.body.innerHTML, initial);
-  set("hide-live", true);
-  manager.setPluginEnabled(id, false);
-  assert.equal(document.body.innerHTML, initial);
-  manager.setPluginEnabled(id, true);
-  assert.ok(hidden(cards[0]));
-});
 
 test("商品蓝链和购物卡仅隐藏主楼置顶，保留普通说明、搜索蓝链、非置顶与带货回复", async t => {
   const { document, flush, set, stop } = await setup(t);

@@ -181,10 +181,12 @@ function createSubmenu(dropdown, info, config, signal) {
 }
 
 export function mountContextMenu({ config, signal, onDispose }) {
+  const doc = document;
+  const cancel = globalThis.cancelAnimationFrame;
   const style = injectStyles();
 
   function updateMenus() {
-    const dropdowns = document.querySelectorAll(`.more_dropdown--dropdown:not(.${SUBMENU_CLASS})`);
+    const dropdowns = doc.querySelectorAll(`.more_dropdown--dropdown:not(.${SUBMENU_CLASS})`);
     for (const dropdown of dropdowns) {
       if (dropdown.style.display === 'none') continue;
       if (dropdown.querySelector(`.${MENU_CLASS}`)) continue;
@@ -205,7 +207,7 @@ export function mountContextMenu({ config, signal, onDispose }) {
       if (!signal.aborted) updateMenus();
     });
   });
-  const target = document.querySelector('.scroll-content>.app_home--video') || document.body;
+  const target = doc.querySelector('.scroll-content>.app_home--video') || doc.body;
   observer.observe(target, {
     childList: true,
     subtree: true,
@@ -214,10 +216,10 @@ export function mountContextMenu({ config, signal, onDispose }) {
   });
   onDispose(() => {
     observer.disconnect();
-    if (frame != null) cancelAnimationFrame(frame);
+    if (frame != null) cancel(frame);
     style.remove();
-    document.querySelectorAll('.bl-filter-host').forEach(el => el.classList.remove('bl-filter-host'));
-    document.querySelectorAll(`.${MENU_CLASS}, .${BLOCKED_CLASS}`).forEach(el => el.remove());
+    doc.querySelectorAll('.bl-filter-host').forEach(el => el.classList.remove('bl-filter-host'));
+    doc.querySelectorAll(`.${MENU_CLASS}, .${BLOCKED_CLASS}`).forEach(el => el.remove());
   });
   updateMenus();
 }

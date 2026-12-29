@@ -206,8 +206,8 @@ function scanAllPlugins(includePending = true) {
       if (!manifest || !isValidPluginId(manifest.id)) continue;
 
       if (source === "builtin") {
-        // 覆盖安装时忽略旧版本残留的内置主题补丁。
-        if (manifest.id === "theme-fix") continue;
+        // 覆盖解压不会删除旧文件。跳过已经合并的内置插件，用户目录仍走正常加载流程。
+        if (manifest.id === "theme-fix" || manifest.id === "bilicat-clean-feed") continue;
         builtinIds.add(manifest.id);
         plugins[manifest.id] = buildPluginEntry(pluginPath, manifest, "builtin");
       } else {

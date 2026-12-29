@@ -1,55 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { parseHTML } = require("linkedom");
-const { BiliLoader, manager, patchConfig, loadPluginsIfEnabled, startPreloads } = require("./helpers.cjs");
-
-const id = "bililoader-extension";
+const { manager, patchConfig } = require("./helpers.cjs");
+const { page, id, flush } = require("./extension-page.cjs");
 const pic = "https://i1.hdslb.com/bfs/archive/abcdef123.jpg";
-const flush = () => new Promise(resolve => setImmediate(resolve));
-
-async function page(t, html, pageName = "index.html") {
-  fs.cpSync(path.resolve(__dirname, "../plugins", id), path.join(BiliLoader.path.plugins, id), { recursive: true });
-  loadPluginsIfEnabled();
-  const { runtime } = await startPreloads(t, { pageName });
-  const { document, Event } = parseHTML("<html><head></head><body>" + html + "</body></html>");
-  // 离线 DOM 不实现原生对话框和系统剪贴板。
-  const create = document.createElement.bind(document);
-  document.createElement = tag => {
-    const node = create(tag);
-    if (tag === "dialog") {
-      node.showModal = () => { node.open = true; };
-      node.close = () => { node.open = false; };
-    }
-    if (tag === "input") node.select = () => {};
-    return node;
-  };
-  const copied = [];
-  const clipboard = { writeText: async value => copied.push(value) };
-  const globals = { document, window: new EventTarget(), innerWidth: 1200, innerHeight: 720,
-    navigator: { clipboard }, location: new URL("https://bilipc.bilibili.com/" + pageName) };
-  for (const [key, value] of Object.entries(globals)) {
-    const old = Object.getOwnPropertyDescriptor(global, key);
-    Object.defineProperty(global, key, { configurable: true, value });
-    t.after(() => { if (old) Object.defineProperty(global, key, old); else delete global[key]; });
-  }
-  window.BiliComponents = await import("../packages/core/src/renderer/components/ContextMenu.js");
-  const { PluginRendererLoader, rendererErrors } = await import("../packages/core/src/plugin_loader/renderer.js");
-  const loader = new PluginRendererLoader();
-  const navigation = new AbortController();
-  await loader.initialize(runtime.plugins, runtime.onPluginsStopped);
-  await loader.navigate({ url: location.href, signal: navigation.signal, view: null });
-  assert.equal(rendererErrors[id], undefined);
-  t.after(() => loader.dispose());
-  function right(selector) {
-    const event = new Event("contextmenu", { bubbles: true, cancelable: true });
-    document.querySelector(selector).dispatchEvent(event);
-    return event.defaultPrevented;
-  }
-  const items = () => [...document.querySelectorAll(".bl-context-menu button")];
-  return { right, items, copied, navigation, clipboard, loader };
-}
 
 test("视频卡片从占位图后取原图，预览前不加载，切换开关、暂停和离页不留菜单样式", async t => {
   const { right, items, copied, navigation } = await page(t, '<div class="bili-video-card"><img class="avatar">' +

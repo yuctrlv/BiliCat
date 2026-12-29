@@ -3,6 +3,10 @@ const playerInput = require("./playerInput.js");
 const inputKey = "live-player-danmaku-input";
 
 const rules = {
+  // NOTICE_MSG 的独立跑马灯。gift-screen-animation-vm 还承载本房礼物与 SC 特效。
+  "hide-live-announcements": `
+    .announcement-wrapper { display: none !important; }
+  `,
   "hide-live-gift-bar": `
     #fullscreen-container #gift-control-vm { display: none !important; }
     /* 普通、网页全屏分别预留 99px、84px。原生全屏只有一行。 */

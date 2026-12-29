@@ -1,5 +1,6 @@
 export function mountVideoSidebar(ctx) {
-  const style = document.createElement("style");
+  const doc = document;
+  const style = doc.createElement("style");
   style.textContent = `
     .app_player .app_player--right > .btn-toggle-panel {
       -webkit-app-region: no-drag;
@@ -10,7 +11,7 @@ export function mountVideoSidebar(ctx) {
       opacity: 1 !important;
     }
   `;
-  document.head.append(style);
+  doc.head.append(style);
 
   // 1.16.5 使用 isWinSizeEnough 同时控制扩窗和详情可见性。
   // 全屏或受限窗口不能靠扩窗打开，关闭时归还原生尺寸判断。
@@ -39,11 +40,11 @@ export function mountVideoSidebar(ctx) {
     }
   }
   function resize() { override = null; }
-  document.addEventListener("click", click, true);
-  document.defaultView.addEventListener("resize", resize);
+  doc.addEventListener("click", click, true);
+  doc.defaultView.addEventListener("resize", resize);
   ctx.onDispose(() => {
-    document.removeEventListener("click", click, true);
-    document.defaultView.removeEventListener("resize", resize);
+    doc.removeEventListener("click", click, true);
+    doc.defaultView.removeEventListener("resize", resize);
     release();
     style.remove();
   });

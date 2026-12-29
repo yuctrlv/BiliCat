@@ -37,14 +37,14 @@ async function room(t, route = "blanc/123", isMainFrame = false) {
       <div id="head-info-vm"><div class="header-left"></div><div class="header-center"></div></div>
       <div id="fullscreen-container" style="grid-template-rows:auto 99px">
         <div class="player-section">
-          <div id="live-player"><video></video><div class="web-player-icon-roomStatus"></div><div class="web-player-icon-feedback"></div><button></button></div>
+          <div id="live-player"><video></video><div class="announcement-wrapper clearfix no-select"><div class="gift-prefix"></div></div><div class="web-player-icon-roomStatus"></div><div class="web-player-icon-feedback"></div><button></button></div>
           <div id="shop-popover-vm"><div class="shop-popover"></div></div>
         </div>
         <div id="gift-control-vm" style="display:flex"></div>
       </div>
     </div>
     <div id="aside-area-vm">
-      <div id="rank-list-vm"></div>
+      <div id="rank-list-vm"></div><div id="gift-screen-animation-vm"><div id="gift-animation-cntr"></div></div>
       <div class="chat-history-panel">
         <div id="chat-msg-bubble-vm"></div><div id="chat-gift-bubble-vm"></div>
         <div id="chat-history-list" style="padding-top:105px"><div id="chat-items">
@@ -77,7 +77,7 @@ async function room(t, route = "blanc/123", isMainFrame = false) {
     return false;
   }
   function restored() {
-    assert.equal(document.querySelector("style"), null);
+    assert.equal(document.querySelectorAll("style").length, 0);
     assert.equal(document.body.outerHTML, original);
   }
   return { document, css, hidden, restored, app, wc, frame };
@@ -119,9 +119,33 @@ test("独立窗口可分别恢复顶部挂件和画面浮窗，保留主播、�
   assert.ok(!hidden(".shop-popover"));
   assert.ok(!hidden(".web-player-icon-feedback"));
   assert.ok(hidden("#gift-control-vm"));
-  patchConfig(id, { "hide-live-gift-bar": false });
+  patchConfig(id, { "hide-live-gift-bar": false, "hide-live-announcements": false });
   restored();
 });
+
+for (const route of ["desktop/123", "blanc/123", "123"]) {
+  test(`直播 ${route} 横幅独立切换，普通弹幕、主播画面和本房特效不受影响`, async t => {
+    const { hidden, restored, wc, app } = await room(t, route, route.startsWith("desktop"));
+    if (route === "123") {
+      wc.mainFrame.url = "https://bilipc.bilibili.com/index.html#/page/home/live";
+      wc.emit("did-frame-finish-load", {}, false);
+    }
+    for (const enabled of [true, false, true]) {
+      assert.equal(hidden(".gift-prefix"), enabled);
+      for (const selector of ["video", ".danmaku-item", "#gift-animation-cntr", ".gift-item", "input"]) {
+        assert.ok(!hidden(selector), selector);
+      }
+      patchConfig(id, { "hide-live-announcements": !enabled });
+    }
+    patchConfig(id, { "hide-live-announcements": true });
+    manager.setPluginEnabled(id, false);
+    restored();
+    manager.setPluginEnabled(id, true);
+    assert.ok(hidden(".announcement-wrapper"));
+    app.emit("will-quit");
+    restored();
+  });
+}
 
 test("可选隐藏榜单和礼物，保留聊天和输入框，插件暂停、恢复、停止同步到 iframe", async t => {
   const { hidden, restored, css, app } = await room(t);
@@ -394,13 +418,13 @@ test("原生拒发保留草稿，关开开关和停用插件移除播控框、�
   manager.setPluginEnabled(id, false);
   await tick();
   assert.equal(document.body.outerHTML, original);
-  assert.equal(document.querySelector("style"), null);
+  assert.equal(document.querySelectorAll("style").length, 0);
   manager.setPluginEnabled(id, true);
   assert.ok(box());
   app.emit("will-quit");
   await tick();
   assert.equal(document.body.outerHTML, original);
-  assert.equal(document.querySelector("style"), null);
+  assert.equal(document.querySelectorAll("style").length, 0);
 });
 
 test("悬停和聚焦时唤醒原生播控，移出后仍可输入，关闭后停止续期", async t => {

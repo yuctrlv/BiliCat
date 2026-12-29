@@ -1,26 +1,13 @@
 (() => {
-  const item = ".app_home--video-item";
-  const feed = ".home_recommends .app_home--video.row:not(.p_absolute)";
+  if (typeof document === "undefined") return;
   const thread = "bili-comment-thread-renderer";
   const hosts = ["bili-comments", thread, "bili-comment-renderer", "bili-rich-text"];
   const marker = "data-bc-clean-feed";
   const marked = new Set();
   const roots = new Map();
   const pending = new Set();
-  let active, frame, charge, live, goods, selector, removed;
-
-  function filterCard(node) {
-    if (!node.parentElement?.matches(feed)) return false;
-    if (live && node.querySelector(".bili-live-card")) return true;
-    const video = node.querySelector(".bili-video-card");
-    if (!video) return false;
-    const info = video.__vueParentComponent?.props?.info;
-    if (live && (info?.goto === "live" || info?.cardType === "live")) return true;
-    // 抢先看和充电专属共用图标容器，不能仅凭类名、标题或作者文字判断。
-    if (!charge) return false;
-    if (info?.elec_arc_type != null) return info.elec_arc_type === 1;
-    return video.querySelector(".bili-video-card__icon-charge")?.textContent.trim() === "充电专属";
-  }
+  const selector = hosts.join(",");
+  let active, frame, removed;
 
   function pinned(node) {
     const control = node.data?.reply_control;
@@ -46,19 +33,17 @@
       if (!state) return;
       if (!state.style) {
         const style = document.createElement("style");
-        style.textContent = `${feed} > ${item}[${marker}], ${thread}[${marker}] { display: none !important; }`;
+        style.textContent = `${thread}[${marker}] { display: none !important; }`;
         (state.root.head ?? state.root).append(style);
         state.style = style;
       }
       if (!node.hasAttribute(marker)) node.setAttribute(marker, "");
       marked.add(node);
-    } else if (!hide && marked.delete(node)) node.removeAttribute(marker);
+    } else if (marked.delete(node)) node.removeAttribute(marker);
   }
 
   function scan(node) {
     if (!node.isConnected) return;
-    if (node.matches(item)) return mark(node, filterCard(node));
-    if (!goods) return;
     const owner = node.matches(thread) ? node : roots.get(node.getRootNode())?.owner;
     // 非置顶楼层无需为每条评论和每个富文本创建观察器。
     if (owner && !pinned(owner)) return mark(owner, false);
@@ -94,18 +79,14 @@
     if (roots.has(root)) return;
     const observer = new MutationObserver(records => {
       for (const record of records) {
-        const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-        const card = owner ?? (charge || live ? target?.closest(item) : null);
+        if (owner) pending.add(owner);
         if (!removed && record.removedNodes.length) removed = Array.from(record.removedNodes).some(n => n.nodeType === 1);
-        if (card) pending.add(card);
-        if (!card || owner) {
-          for (const node of record.addedNodes) if (node.nodeType === 1) pending.add(node);
-        }
+        for (const node of record.addedNodes) if (node.nodeType === 1) pending.add(node);
       }
       if ((pending.size || removed) && frame == null) frame = requestAnimationFrame(flush);
     });
     roots.set(root, { root, owner, observer });
-    observer.observe(root, { childList: true, subtree: true, characterData: !!owner || charge,
+    observer.observe(root, { childList: true, subtree: true, characterData: !!owner,
       ...(owner ? { attributeFilter: ["type", "data-type"] } : {}),
     });
     collect(root);
@@ -126,21 +107,16 @@
 
   function update() {
     stop();
-    if (!active) return;
-    charge = ctx.config.get("hide-charge");
-    live = ctx.config.get("hide-live");
-    goods = ctx.config.get("hide-pinned-goods");
-    selector = [charge || live ? item : "", goods ? hosts.join(",") : ""].filter(Boolean).join(",");
-    if (selector) attach(document);
+    if (active && ctx.config.get("hide-pinned-goods")) attach(document);
   }
   // 首屏可能先插入空标签，等自定义元素注册并创建开放影子树再接管。
   for (const tag of hosts) {
     const registry = window.customElements;
     if (registry && !registry.get(tag)) registry.whenDefined(tag).then(() => {
-      if (goods) for (const root of roots.keys()) for (const node of root.querySelectorAll(tag)) scan(node);
+      for (const root of roots.keys()) for (const node of root.querySelectorAll(tag)) scan(node);
     });
   }
-  ctx.onDispose(ctx.config.onChange(update));
+  ctx.onDispose(ctx.config.onChange(key => { if (key === "hide-pinned-goods") update(); }));
   ctx.onDispose(stop);
   ctx.onActiveChange(value => { active = value; update(); });
 })();

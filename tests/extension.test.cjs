@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const {
-  BiliLoader, PluginMainLoader, patchConfig, loadPluginsIfEnabled, mockMain, startPreloads,
+  BiliLoader, PluginMainLoader, readConfig, patchConfig, loadPluginsIfEnabled, mockMain, startPreloads,
 } = require("./helpers.cjs");
 
 const id = "bililoader-extension";
@@ -199,4 +199,38 @@ test("首页已加载的图片广告和推广卡可独立隐藏，切列后不�
   assert.deepEqual(hidden(), ["picture"]);
   patchConfig(id, { "filter-ad": false });
   assert.deepEqual(hidden(), []);
+});
+
+function profileConfig(name, values) {
+  const directory = path.join(BiliLoader.path.data, name);
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, "config.json");
+  fs.writeFileSync(file, JSON.stringify(values));
+  return file;
+}
+
+test("合并时只导入旧净化布尔值，不覆盖扩展已保存的开关，不改旧文件", t => {
+  const old = profileConfig("bilicat-clean-feed", {
+    "hide-charge": false, "hide-live": true, "hide-pinned-goods": false, "filter-short": true,
+  });
+  const original = fs.readFileSync(old, "utf8");
+  const file = profileConfig(id, { "hide-pinned-goods": true, "video-cover": false });
+  startExtension(t);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+    "hide-charge": false, "hide-live": true, "hide-pinned-goods": true, "video-cover": false,
+  });
+  assert.equal(fs.readFileSync(old, "utf8"), original);
+});
+
+test("曾停用独立净化插件的用户升级后不会被重新开启过滤", t => {
+  patchConfig("", { disabledPlugins: ["bilicat-clean-feed"] });
+  startExtension(t);
+  for (const key of ["hide-charge", "hide-live", "hide-pinned-goods"]) assert.equal(readConfig(id)[key], false);
+});
+
+test("旧配置值无效时独立回退，仍能迁移有效开关", t => {
+  profileConfig("bilicat-clean-feed", { "hide-charge": 0, "hide-live": "yes", "hide-pinned-goods": false });
+  startExtension(t);
+  const settings = readConfig(id);
+  assert.deepEqual([settings["hide-charge"], settings["hide-live"], settings["hide-pinned-goods"]], [true, false, false]);
 });

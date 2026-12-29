@@ -8,6 +8,37 @@
 - `plugins/bilicat-icon-studio/src/` 负责顶栏、侧栏、字体、壁纸和配色。视频侧栏和直播净化在 `plugins/bililoader-extension/src/modules/`，弹幕过滤、快捷键和陪伴功能各有独立插件。
 - `packages/mcp/` 连接本机调试端口。只在可信环境启用，日志不记录令牌、网址、用户标识、搜索历史或房间内容。
 
+## 早间第 2 步 · 合并净化与播放工具
+
+当前内置 8 个插件。插件目录与清单 ID 一致，清单回归同时校验完整列表和入口文件。
+
+| 插件 | ID |
+| --- | --- |
+| BiliLoader 附属插件 | `bililoader-extension` |
+| 图标与外观工坊 | `bilicat-icon-studio` |
+| 弹幕屏蔽增强 | `bilicat-danmaku-filter` |
+| 快捷键管理 | `bilicat-shortcuts` |
+| 哔哩猫趣味工坊 | `bilicat-fun` |
+| 账号切换 | `account-switcher` |
+| 下载增强 | `download-enhance` |
+| 图片浏览增强 | `image-viewer-enhance` |
+
+以下模块位于 `plugins/bililoader-extension/src/modules/`。主进程启动时由 `feed-filter/migrate.js` 读取旧配置 `data/bilicat-clean-feed/config.json`，只补齐新配置尚未保存的布尔字段。若用户原先已停用独立插件，未配置的三项沿用关闭状态。旧配置文件不删除。覆盖解压时，清单扫描忽略已合并的内置插件残留，用户目录仍照常识别。首页的充电专属和直播推荐分别默认屏蔽、保留，视频组的置顶带货默认屏蔽。`feed-filter/pinnedGoods.js` 保留页面脚本入口以处理评论组件的开放影子树。
+
+### 本机只读核对与行为
+
+- 原版 ASAR 的 `MoreFeedback` 脚本和样式确认推荐卡使用 `.bili-video-card`、`info.cardType === "video"`、`info.goto === "av"` 和 `info.bvid`。`feed-filter/cards.js` 只处理推荐流非测量行，按帧合并新增、移除和原位变化。已看默认开启，给 `.bili-video-card__image` 加左上角伪元素，避开右上角原生角标。短视频过滤默认关闭，仅读 `.bili-video-card__stats__duration` 的分秒或时分秒，保留未知时长、等长、非投稿。阈值 30 / 60 / 120 / 180 / 300 秒，默认 60。
+- `watched.js` 将最近 2000 个去重 BV 保存在客户端同源 localStorage 的 `bilicat.watched.v1`，同一客户端存储区内共享，跨窗用 storage 事件刷新。只在实际播放时记录，不查询或写入账号历史，不经网络或网页子帧配置分发。关闭停止记录并移除标记，清空按钮只删除此键。
+- 原版 `player` 和 `lib/core.js` 确认 `.app_video--detail .video-data`、`.item.bvid` 和 `.bpx-player-video-wrap` 中的 `video` 及 `bwp-video`。`playerTools.js` 优先读 `useUgcStore`，切片时 BV 不一致则等待。`timestamp.js` 默认在标题下插入按钮，点击按当前时间向下取整，首秒内省略 t。按钮原位提示，拒绝写入时用只读弹窗。
+- `episodeSearch.js` 默认处理 `.app_sections--area .video-section-content-list` 中的 `.video-episode-card`，以及 `.app_ugc--page .cur-list` 中的 `.list-box > li` 和 `.module-box > li`。按当前渲染的列表计数，至少 5 集时显示。数字网格补读 pages 的分 P 名称，嵌套分 P 用临时样式展开，清空时恢复原折叠。输入框隔离键盘事件，中文合成结束后再筛选。BV 或分 P 的 CID 变化时清空。
+- 本机直播 Cache 中的 `NOTICE_MSG` 分发及 Code Cache 中的 `DanmakuAnnouncementController` 模板确认 `.announcement-wrapper` 和 `.gift-prefix`。全区横幅默认隐藏，通过 `live-cleanup/inject.js` 主进程同步到独立窗、内嵌房间和跨源 `/blanc/` 帧。新规则不隐藏 `#gift-screen-animation-vm`，该容器还负责本房礼物与 SC 动画。原有榜单和礼物开关保持独立。
+
+### 验证边界
+
+`node --test tests/*.test.cjs` 与 `node scripts/pack-release.mjs --check-only` 各通过 208/208，零跳过，版本 v1.0.0 和 142 个脚本语法检查通过。`git diff --check` 通过。Node 输出实验性 VM 加载器与模块类型警告，未见插件报错。
+
+本轮只读核对本机原版 ASAR 和直播缓存，回归使用临时配置、离线 DOM、模拟媒体事件及剪贴板。未操作真实客户端界面，仍需在 Electron 中确认最终视觉位置、系统剪贴板授权、实际中文选字和横幅动画。未发送互动或更改账号数据。
+
 ## 插件如何改 UI
 
 用户插件放在配置目录的 `plugins/<id>/`，同 ID 会覆盖内置插件。新插件请用独立 ID。下面的清单和同目录的 `renderer.js` 共 15 行，启用后进入设置可看到蓝绿色主题和示例分组。
@@ -89,7 +120,7 @@ export function onSettingsPageLoaded(view, ctx) {
 
 ## 夜间第 3 轮 · 清爽内容净化与侧栏操作
 
-- 新增内置插件 `plugins/bilicat-clean-feed/`，含清单、默认配置、设置页和页面脚本。目录位于「弹幕屏蔽增强」与「视频」之间。默认屏蔽充电专属、置顶商品推广，直播推荐默认保留。
+- 当时新增的清爽内容净化已并入附属插件的「首页」和「视频」分组。默认屏蔽充电专属、置顶商品推广，直播推荐默认保留。
 - 首页仅处理 `.home_recommends .app_home--video.row:not(.p_absolute) > .app_home--video-item`，排除测量行。原版 ASAR、缓存及运行中 Vue 组件显示，`info.elec_arc_type` 为 1 表示充电专属，2 表示抢先看。读不到字段时只认 `.bili-video-card__icon-charge` 的完整角标文字。直播使用 `.bili-live-card` 或卡片的 live 类型。标题、作者和一般链接不参与匹配。
 - 主评论沿 `bili-comments`、`bili-comment-thread-renderer`、`bili-comment-renderer#comment` 的开放影子树检查。要求 `reply_control.is_up_top` 或 `is_admin_top`，再查 `content.jump_url[*].extra.goods_item_id`、`goods_prefetched_cache` 或主楼内容区的商品元素。普通文字置顶、搜索蓝链和回复里的商品不触发。按帧合并增量更新，关闭时清除标记、样式和观察器。
 - 图标工坊新增 `sidebar-page-actions`，默认开启，不随主题包导入。仅隐藏主窗 `.app_layout > .app_layout--content > .app_container > .fixed_buttons > .fixed_buttons--wrapper > .fixed_buttons--wrapper-btns`。新版刷新按钮在 `.fixed-button-tip--trigger` 下，有 `svg.pe_none` 和 `[data-tp="fixedBtn"]`，排除 `.fixed-player-btn`。旧版识别「刷新页面」。回顶跟随 `button[title="回到顶部"]` 的挂载，调用客户端原有滚动逻辑。按实际可用高度压缩间距，极短窗口收起放不下的末项。
@@ -99,7 +130,7 @@ export function onSettingsPageLoaded(view, ctx) {
 - 命令行调用仓库 MCP 的 `connect_page` 和 `execute_js`，读取运行中客户端的组件、侧栏尺寸和原生按钮结构。隔离帧中使用客户端 BiliVideoCard、BiliLiveCard 的渲染函数和构造数据，确认只隐藏充电专属，抢先看、普通视频保留，直播开关两态正确。用构造的置顶数据验证商品隐藏和普通置顶保留。
 - 真实按钮组副本中，刷新和回顶分别命中对应按钮，未命中听视频。按实测侧栏尺寸，默认和刷新中心纵坐标为 390.75、458.25 px。三项同时显示时压缩到 385.83、448.42、511 px。关闭后原组恢复显示，清理后隔离帧移除、标记及测试样式归零，原按钮组 HTML 未变。
 - 未切换用户路由、提交互动或写入账号及客户端配置。未在真实推荐流和评论区遇到线上目标样本，未触发实际联网刷新或实测滚动动画。商品卡独立标签为兼容匹配，本机客户端可确认的是商品蓝链字段。未改安装目录或 ASAR，未构建 exe。
-- 新增 `tests/bilicat-clean-feed.test.cjs`，扩展 `tests/bilicat-client.test.cjs`、`tests/bilicat-ui.test.cjs`。`node --test tests/*.test.cjs` 和 `node scripts/pack-release.mjs --check-only` 各通过 155/155，零跳过，版本校验与 136 个脚本语法检查通过。
+- 新增推荐卡和评论区净化回归，扩展 `tests/bilicat-client.test.cjs`、`tests/bilicat-ui.test.cjs`。`node --test tests/*.test.cjs` 和 `node scripts/pack-release.mjs --check-only` 各通过 155/155，零跳过，版本校验与 136 个脚本语法检查通过。
 
 ## 夜间第 4 轮 · 搜索失焦、经验跨日与界面预览
 

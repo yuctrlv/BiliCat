@@ -65,6 +65,19 @@ test("覆盖安装残留的内置主题补丁不计入插件，新版设置仍�
   assert.ok(document.documentElement.classList.contains("bili_dark"));
 });
 
+test("覆盖安装残留的旧净化内置清单不会重复加载，同 ID 用户插件仍由用户管理", () => {
+  const id = "bilicat-clean-feed";
+  fixture(path.join(BiliLoader.path.builtinPlugins, id), id, "1.0.0");
+  loadPluginsIfEnabled();
+  assert.ok(!BiliLoader.pluginOrder.includes(id));
+  assert.ok(!BiliLoader.plugins[id]);
+  fixture(path.join(BiliLoader.path.plugins, id), id, "2.0.0");
+  loadPluginsIfEnabled();
+  assert.ok(BiliLoader.pluginOrder.includes(id));
+  assert.equal(BiliLoader.plugins[id].source, "user");
+  assert.equal(BiliLoader.plugins[id].overridesBuiltin, false);
+});
+
 test("三个设置标签获得同尺寸图标，原生标签重建后没有重复图标", async t => {
   const ctx = await client(t, "<header></header><main><div></div></main>");
   const { PluginConfigView } = await import("../packages/core/src/renderer/views/PluginConfigView.js");

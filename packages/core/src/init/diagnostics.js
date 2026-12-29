@@ -2,7 +2,7 @@ const { getRecentEvents } = require("../logger.js");
 
 // 仅允许仓库内固定标识。第三方清单、目录名和错误信息都可能含有私人数据。
 const known = new Set([
-  "account-switcher", "bilicat-clean-feed", "bilicat-danmaku-filter", "bilicat-fun", "bilicat-icon-studio",
+  "account-switcher", "bilicat-danmaku-filter", "bilicat-fun", "bilicat-icon-studio",
   "bilicat-shortcuts", "bililoader-extension", "download-enhance", "image-viewer-enhance",
 ]);
 

@@ -57,7 +57,6 @@ export const pluginGlyphs = {
   "image-viewer-enhance": ["相册", "M6 4h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V7q0-3 3-3M3 16l5-5 4 4 3-3 6 6M15 8h.2"],
   "account-switcher": ["账号", "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20q0-6 7-6 3 0 4 1M16 9h6l-3-3m3 10h-6l3 3"],
   "theme-fix": ["月亮", "M19 15A9 9 0 0 1 9 4a9 9 0 1 0 10 11ZM17 3v6m-3-3h6"],
-  "bilicat-clean-feed": ["清爽内容净化", "M3 4h18l-7 8v6l-4 2v-8ZM19 13v6m-3-3h6"],
   "bilicat-danmaku-filter": ["弹幕盾牌", "M12 2 3 5v6q0 7 9 11 9-4 9-11V5ZM7 8h10v6h-4l-3 2v-2H7ZM10 11h.1m3.8 0h.1"],
   "bilicat-icon-studio": ["画笔", "M8 13 18 3q3-2 3 2L11 16M8 13q-5-1-5 8 9 0 8-5ZM6 3v6M3 6h6"],
   shortcuts: ["键盘", "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15.5h8"],

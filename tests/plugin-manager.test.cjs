@@ -67,10 +67,16 @@ test("工坊默认配置可加载，插件中心可读取预设 ID 和目录内�
 
 test("内置插件通过运行时清单校验，未知字段和错误类型定位到对应字段", () => {
   const plugins = path.resolve(__dirname, "../plugins");
-  for (const entry of fs.readdirSync(plugins, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+  const entries = fs.readdirSync(plugins, { withFileTypes: true }).filter(entry => entry.isDirectory());
+  assert.deepEqual(entries.map(entry => entry.name).sort(), [
+    "account-switcher", "bilicat-danmaku-filter", "bilicat-fun", "bilicat-icon-studio", "bilicat-shortcuts",
+    "bililoader-extension", "download-enhance", "image-viewer-enhance",
+  ]);
+  for (const entry of entries) {
     const dir = path.join(plugins, entry.name);
-    readPluginFiles(dir, JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")));
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+    assert.equal(manifest.id, entry.name);
+    readPluginFiles(dir, manifest);
   }
   const manifest = { id: "demo", name: "示例", version: "1.0.0-beta.2+build.1" };
   readPluginFiles(root, manifest);

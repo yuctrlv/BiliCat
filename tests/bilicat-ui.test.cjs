@@ -920,7 +920,7 @@ test("关闭后迟到的自定义壁纸不会重新挂载，重新启用后加�
 
 test("高频分组优先，工具、第三方、框架和诊断依次排在后面", () => {
   const view = new PluginConfigView({}, new AbortController().signal);
-  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bilicat-clean-feed", "bl-video-item", "bilicat-shortcuts",
+  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-shortcuts",
     "bilicat-icon-studio", "bc-wallpaper", "bc-home-header", "bc-branding", "bl-sidebar-item",
     "bilicat-fun", "bl-general-item", "download-enhance", "third", "bililoader", "bililoader-about"];
   for (const id of ids.toReversed()) {
@@ -931,24 +931,54 @@ test("高频分组优先，工具、第三方、框架和诊断依次排在后�
   assert.deepEqual(view.sections().map(item => item.id), ids);
 });
 
-test("净化设置可按商品蓝链检索，三个开关按各自默认值独立保存", async t => {
-  const { onSettingsPageLoaded } = await import("../plugins/bilicat-clean-feed/src/renderer.js");
+test("合并净化后按首页、视频、直播检索并独立保存，清空按钮仅删除本机已看记录", async t => {
+  const { onSettingsPageLoaded } = await import("../plugins/bililoader-extension/src/renderer.js");
   const { ctx, change, dispose } = clientFixture(t);
-  const id = "bilicat-clean-feed";
+  const id = "bililoader-extension";
   const view = new PluginConfigView({}, new AbortController().signal);
-  for (const [key, value] of Object.entries(require("../plugins/bilicat-clean-feed/defaults.json"))) change(key, value);
+  for (const [key, value] of Object.entries(require("../plugins/bililoader-extension/defaults.json"))) change(key, value);
   ctx.config.set = t.mock.fn(change);
   const plugin = new AbortController();
+  ctx.signal = plugin.signal;
+  ctx.assets = { text: async () => "" };
+  Vue.mergeProps = (...props) => Object.assign({}, ...props);
+  app.__vue_app__.component = () => ({});
+  window.__bililoader_visibility = { HOME_TABS: [], getSidebarPages: () => [], getSidebarButtons: () => [] };
+  const store = new Map([["bilicat.watched.v1", "[]"], ["other", "keep"]]);
+  window.localStorage = { removeItem: key => store.delete(key) };
+  window.dispatchEvent = () => {};
+  const old = Object.getOwnPropertyDescriptor(global, "localStorage");
+  Object.defineProperty(global, "localStorage", { configurable: true, value: {
+    getItem: () => JSON.stringify({ time: Date.now(), data: {} }),
+  } });
+  t.after(() => { if (old) Object.defineProperty(global, "localStorage", old); else delete global.localStorage; });
+  t.mock.method(components.Toast, "show", () => {});
   onSettingsPageLoaded(view.forPlugin(plugin.signal, id), ctx);
-  view._catalogState.query = "商品蓝链";
-  assert.deepEqual(view.filteredItems().map(item => item.id), [id]);
+  for (const [query, name] of [["商品蓝链", "视频"], ["充电专属", "首页"], ["直播推荐", "首页"],
+    ["空降", "视频"], ["筛选合集", "视频"], ["全区礼物", "直播"], ["最小时长", "首页"]]) {
+    view._catalogState.query = query;
+    assert.deepEqual(view.filteredItems().map(item => item.name), [name]);
+  }
   view._catalogState.query = "";
-  const controls = view.filteredItems()[0].children;
-  const toggles = () => controls.map(item => renderSetting(item).children[1].props);
-  assert.deepEqual(toggles().map(item => item["aria-checked"]), [true, false, true]);
-  for (const toggle of toggles()) await toggle.onClick();
+  const controls = name => view.filteredItems().find(item => item.name === name).children;
+  const [, charge, live, row, short, duration] = controls("首页");
+  const [copy, search, goods] = controls("视频");
+  const [, broadcast] = controls("直播");
+  const [checkbox, clear] = row._slots.default();
+  const watched = checkbox.children[0].type.setup()().props;
+  assert.equal(watched.modelValue, true);
+  assert.equal(duration.value.value, 60);
+  assert.deepEqual(duration._options.value.map(option => option.value), [30, 60, 120, 180, 300]);
+  const toggles = [charge, live, goods, short, copy, search, broadcast].map(item => renderSetting(item).children[1].props);
+  assert.deepEqual(toggles.map(item => item["aria-checked"]), [true, false, true, false, true, true, true]);
+  for (const toggle of toggles) await toggle.onClick();
   assert.deepEqual(ctx.config.set.mock.calls.map(call => call.arguments),
-    [["hide-charge", false], ["hide-live", true], ["hide-pinned-goods", false]]);
+    [["hide-charge", false], ["hide-live", true], ["hide-pinned-goods", false], ["filter-short", true],
+      ["copy-timestamp", false], ["episode-search", false], ["hide-live-announcements", false]]);
+  await watched["onUpdate:modelValue"](false);
+  assert.equal(ctx.config.get("mark-watched"), false);
+  clear.props.onClick();
+  assert.deepEqual([...store], [["other", "keep"]]);
   plugin.abort();
   dispose();
 });

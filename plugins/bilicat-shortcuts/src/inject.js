@@ -70,7 +70,9 @@
       || target?.closest?.("input, textarea, select, [data-bc-recording]");
   }
   let composing = false;
+  const isIME = event => event.isComposing || event.keyCode === 229 || event.key === "Process" || event.key === "Dead";
   function startComposition() { composing = true; }
+  function endComposition() { composing = false; }
   function reset() {
     composing = false;
     held.clear();
@@ -79,9 +81,13 @@
     if (synthetic.has(event)) return;
     const previous = held.get(event.code);
     if (event.type === "keyup" || event.type === "keydown" && !event.repeat) held.delete(event.code);
-    if (composing || event.isComposing || event.keyCode === 229) return;
     const target = event.composedPath?.()[0] || event.target;
-    if (editing(target) || editing(document?.activeElement)) return;
+    // 选字后 compositionend 或输入框失焦可能先于 keyup，整组按键都要放行。
+    if (composing || isIME(event) || editing(target) || editing(document?.activeElement)) {
+      if (event.type === "keydown" && event.code) held.set(event.code, null);
+      return;
+    }
+    if (previous === null && (event.type !== "keydown" || event.repeat)) return;
     // 先松开 Shift 等修饰键时，仍给原功能送出配对的 keyup。
     const key = previous && (event.type !== "keydown" || event.repeat) ? previous : fromEvent(event);
     const item = mapped.get(key);
@@ -107,7 +113,7 @@
     const method = enabled ? "addEventListener" : "removeEventListener";
     for (const type of types) window[method](type, handle, { capture: true });
     window[method]("compositionstart", startComposition, { capture: true });
-    window[method]("compositionend", reset, { capture: true });
+    window[method]("compositionend", endComposition, { capture: true });
     window[method]("blur", reset);
     if (!enabled) reset();
     else held.clear();
@@ -126,7 +132,7 @@
     listen(active && ctx.config.get("enabled") && (blocked.size || mapped.size));
   }
   // renderer 与页面脚本共享同一份键位表，不向页面暴露配置读写能力。
-  window.__bilicatShortcuts = Object.freeze({ groups: Object.freeze(groups), items, binding, fromEvent, conflict, normalizeBlocked });
+  window.__bilicatShortcuts = Object.freeze({ groups: Object.freeze(groups), items, binding, fromEvent, conflict, normalizeBlocked, isIME });
   const unsubscribe = ctx.config.onChange(refresh);
   ctx.onDispose(() => {
     unsubscribe();

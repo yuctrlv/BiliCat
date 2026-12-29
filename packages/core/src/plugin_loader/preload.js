@@ -12,6 +12,7 @@ function preloadContext(plugin, bindings, signal) {
   return {
     pluginId: id,
     manifest,
+    onActiveChange: bindings.onActiveChange,
     onDispose(cleanup) {
       if (signal.aborted) cleanup();
       else signal.addEventListener("abort", () => cleanup(), { once: true });
@@ -48,10 +49,11 @@ function preloadContext(plugin, bindings, signal) {
   };
 }
 
-module.exports = ({ plugins, pluginBindings, onPluginsStopped, management }, injectScripts, loadFunction, earlyErrors) => {
+module.exports = ({ plugins, pluginBindings, onPluginsStopped, management }, injectScripts, loadFunction, earlyErrors, stopScripts) => {
   const controllers = new Map();
   const jobs = new Map();
   function stop(id) {
+    stopScripts(id);
     controllers.get(id)?.abort();
     controllers.delete(id);
   }

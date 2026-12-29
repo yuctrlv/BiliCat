@@ -60,7 +60,7 @@ function isRoom(url) {
   return /^https:\/\/live\.bilibili\.com\/(?:(?:desktop|blanc)\/)?\d+\/?(?:[?#]|$)/.test(url);
 }
 
-function applyStyle(css, active) {
+function applyStyle(css, active, mainFrame) {
   const win = document.defaultView;
   const key = "__bilicatLiveSidebar";
   const pc = active && document.documentElement.matches(".pc-app");
@@ -114,7 +114,7 @@ function applyStyle(css, active) {
     };
   }
   // Only the desktop shell owns window drag regions, never the player iframe.
-  if (active && location.pathname.startsWith("/desktop/") && (css || document.querySelector(".app-live-header"))) css += `
+  if (active && mainFrame && location.pathname.startsWith("/desktop/") && (css || document.querySelector(".app-live-header"))) css += `
     .app-live-header {
       position: relative !important; z-index: 1 !important;
       pointer-events: auto !important; -webkit-app-region: drag !important;
@@ -164,17 +164,23 @@ exports.register = ctx => {
   const rooms = new WeakSet();
   let active = false;
   let css = "";
+  let input = false;
   function sync(wc) {
     if (wc.isDestroyed?.()) return;
-    const main = wc.mainFrame;
-    for (const frame of main.framesInSubtree || [main]) {
+    let main, frames;
+    try {
+      main = wc.mainFrame;
+      frames = main.framesInSubtree || [main];
+    } catch { return; } // 跨进程导航和关闭时，主帧可能早于 webContents 失效。
+    for (const frame of frames) {
       try {
-        if (isRoom(frame.url)) rooms.add(frame);
-        else if (!rooms.delete(frame) || !frame.url.startsWith("https://live.bilibili.com/")) continue;
-        const code = `if (location.origin === "https://live.bilibili.com") {
+        const url = frame.url;
+        if (isRoom(url)) rooms.add(frame);
+        else if (!rooms.delete(frame) || !url.startsWith("https://live.bilibili.com/")) continue;
+        const code = `if (location.origin === "https://live.bilibili.com" && document.body) {
           const enabled = ${active} && (${isRoom})(location.href);
-          (${applyStyle})(enabled ? ${JSON.stringify(css)} : "", enabled);
-          (${playerInput})(enabled && ${active && !!ctx.config.get(inputKey)});
+          (${applyStyle})(enabled ? ${JSON.stringify(css)} : "", enabled, ${frame === main});
+          (${playerInput})(enabled && ${input});
         }`;
         frame.executeJavaScript(code).catch(error => {
           if (!wc.isDestroyed?.() && !frame.detached) console.warn("[BiliCat] 直播净化注入失败", error);
@@ -185,11 +191,13 @@ exports.register = ctx => {
     }
   }
   function refresh() {
+    input = active && !!ctx.config.get(inputKey);
     css = active ? Object.entries(rules).filter(([key]) => ctx.config.get(key))
       .map(([, rule]) => rule).join("\n") : "";
     for (const wc of contents.keys()) sync(wc);
   }
   function observe(_, wc) {
+    if (contents.has(wc)) return;
     const update = () => sync(wc);
     // 主帧可在 DOM 就绪时提前生效，子帧加载完成后重新枚举，覆盖跨进程 iframe。
     function dispose() {

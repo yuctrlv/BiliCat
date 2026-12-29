@@ -1,7 +1,8 @@
-import { videoKey, matcher, normalize, save } from "./rules.js";
+import { videoKey, matcher, ruleList, save } from "./rules.js";
 
 const selector = ".bili-danmaku-x-dm,.bpx-player-row-dm-wrap [role=comment],.b-danmaku,.bpx-player-adv-dm-wrap > div > *,.bpx-player-bas-dm-wrap .bas-danmaku-item-text";
 const marker = "[data-bc-muted],[data-bc-count]";
+const RECENT_LIMIT = 4096;
 function reset(node) {
   node.removeAttribute("data-bc-muted");
   node.removeAttribute("data-bc-count");
@@ -10,83 +11,106 @@ function reset(node) {
 export function mountPlayer(ctx, panel) {
   const { config } = ctx;
   const recent = new Map();
-  let seen = new WeakMap(), current, matches, engine, restore, menuItem, anchor;
+  let seen = new WeakMap(), current, matches, engine, restore, hooked, menuItem, menuFrame, anchor;
   const player = () => window.biliPlayer;
+  function closeMenu() {
+    if (menuFrame != null) cancelAnimationFrame(menuFrame);
+    menuFrame = null;
+    menuItem?.remove();
+    menuItem = null;
+  }
   function updateRules(id) {
     current = id;
     matches = matcher(config, id);
     recent.clear();
     seen = new WeakMap();
-    menuItem?.remove();
+    closeMenu();
     document.querySelectorAll(marker).forEach(reset);
   }
   function inspect(node) {
+    if (!node.isConnected) return;
     const text = node.textContent.trim();
     // 播放器会回收同一 div，再写入完全相同的文字。
     const previous = seen.get(node);
     if (previous?.text === text && previous.child === node.firstChild) return;
-    seen.set(node, { text, child: node.firstChild });
+    const entry = { text, child: node.firstChild };
+    seen.set(node, entry);
     reset(node);
     if (!text) return;
-    if (matches(text)) return node.setAttribute("data-bc-muted", "");
-    if (!config.get("deduplicate")) return;
-    const key = normalize(text);
-    if (!key) return;
+    const { muted, key } = matches.inspect(text);
+    if (muted) return node.setAttribute("data-bc-muted", "");
+    if (!key || text.length > 512 || !config.get("deduplicate")) return;
+    entry.key = key;
     const now = Date.now();
     const hit = recent.get(key);
-    if (!hit || now - hit.time >= 15000) {
-      recent.set(key, { node, count: 1, time: now });
+    if (!hit || now < hit.time || now - hit.time >= 15000) {
+      if (hit) recent.delete(key);
+      if (recent.size >= RECENT_LIMIT) recent.delete(recent.keys().next().value);
+      recent.set(key, { node: new WeakRef(node), count: 1, time: now });
       return;
     }
-    if (hit.node === node) {
-      node.setAttribute("data-bc-count", "×" + ++hit.count);
-      return;
+    let first = hit.node.deref();
+    if (first !== node) {
+      const prior = seen.get(first);
+      if (!first?.isConnected || prior?.key !== key || prior.text !== first.textContent.trim() || !first.matches(selector)) {
+        first = node;
+        hit.node = new WeakRef(node);
+      } else node.setAttribute("data-bc-muted", "");
     }
-    if (!hit.node.isConnected || !hit.node.matches(selector) || normalize(hit.node.textContent) !== key) {
-      hit.node = node;
-    } else node.setAttribute("data-bc-muted", "");
-    hit.node.setAttribute("data-bc-count", "×" + ++hit.count);
+    first.setAttribute("data-bc-count", "×" + ++hit.count);
+  }
+  function refreshEngine() {
+    try { engine?.fresh?.(); } catch { /* 换源期间旧内核可能已经销毁 */ }
   }
   function sync(force = false) {
+    if (ctx.signal.aborted) return;
     const id = videoKey(player());
     let next;
     try { next = player()?.danmaku?.getDanmakuX?.(); } catch { /* 内核正在重建 */ }
-    const changed = force || current !== id || next !== engine;
+    const fn = next?.config?.fn;
+    const rebind = next !== engine || (typeof fn?.filter === "function" ? fn.filter : undefined) !== hooked;
+    const changed = force || current !== id || rebind;
     if (changed) updateRules(id);
-    if (next !== engine) {
+    if (rebind) {
       restore?.();
       restore = null;
+      hooked = undefined;
       engine = next;
-      const fn = engine?.config?.fn;
       const native = fn?.filter;
       if (typeof native === "function") {
         // 保留原生屏蔽原因。每次读取当前视频，换源时不等待轮询。
         function filter(dm, ...args) {
           const result = native.call(this, dm, ...args);
-          if (result) return result;
+          if (result || ctx.signal.aborted || hooked !== filter) return result;
           const key = videoKey(player());
           if (key !== current) sync();
           return matches(String(dm?.text || dm?.content || "")) ? 12 : result;
         }
         if (Reflect.set(fn, "filter", filter)) {
+          hooked = filter;
           restore = () => { if (fn.filter === filter) Reflect.set(fn, "filter", native); };
-        }
+        } else hooked = native;
       }
     }
     if (changed) {
-      engine?.fresh?.();
+      refreshEngine();
       document.querySelectorAll(selector).forEach(inspect);
     }
     const more = document.querySelector(".bpx-player-dm-setting-left-more");
     if (more && more.previousElementSibling !== panel.node) more.before(panel.node);
+    if (!more && anchor) panel.node.remove();
     if (anchor !== more || panel.id !== id) panel.switchVideo(id);
     anchor = more;
-    for (const [key, hit] of recent) if (Date.now() - hit.time >= 15000) recent.delete(key);
+    const now = Date.now();
+    for (const [key, hit] of recent) {
+      if (now >= hit.time && now - hit.time < 15000) break;
+      recent.delete(key);
+    }
   }
 
   // 弹幕层默认不接收鼠标事件，按实际屏幕坐标命中，再加入原生右键菜单。
   function context(event) {
-    menuItem?.remove();
+    closeMenu();
     const id = videoKey(player());
     if (!config.get("quickBlock") || !id) return;
     const { clientX: x, clientY: y } = event;
@@ -107,14 +131,16 @@ export function mountPlayer(ctx, panel) {
     item.title = text;
     item.onclick = async e => {
       e.stopPropagation();
-      item.remove();
+      if (ctx.signal.aborted || item !== menuItem) return;
+      closeMenu();
       if (videoKey(player()) !== id || !config.get("quickBlock")) return;
       try {
         const word = text.startsWith("/") ? "\\" + text : text;
-        await save(config, id, [...(config.get("videoWords")[id] || []), word]);
-      } catch (error) { window.BiliComponents.Toast.show({ content: error.message }); }
+        await save(config, id, [...ruleList(config, id), word]);
+      } catch (error) { if (!ctx.signal.aborted) window.BiliComponents.Toast.show({ content: error.message }); }
     };
-    requestAnimationFrame(() => {
+    menuFrame = requestAnimationFrame(() => {
+      menuFrame = null;
       if (ctx.signal.aborted || menuItem !== item || videoKey(player()) !== id) return;
       const menu = [...document.querySelectorAll(".bpx-player-contextmenu")].find(el =>
         !el.closest(".bpx-player-auxiliary") && (!el.checkVisibility || el.checkVisibility({ checkVisibilityCSS: true })));
@@ -127,8 +153,7 @@ export function mountPlayer(ctx, panel) {
   }
   function dismiss(e) {
     if (menuItem && e.target !== menuItem && (e.type !== "keydown" || e.key === "Escape")) {
-      menuItem.remove();
-      menuItem = null;
+      closeMenu();
     }
   }
   const observer = new MutationObserver(records => {
@@ -161,10 +186,11 @@ export function mountPlayer(ctx, panel) {
     document.removeEventListener("contextmenu", context, true);
     document.removeEventListener("pointerdown", dismiss, true);
     document.removeEventListener("keydown", dismiss, true);
-    menuItem?.remove();
+    closeMenu();
+    recent.clear();
     restore?.();
     document.querySelectorAll(marker).forEach(reset);
-    engine?.fresh?.();
+    refreshEngine();
   });
   sync();
 }

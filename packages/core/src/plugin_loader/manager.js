@@ -1085,10 +1085,10 @@ function listPlugins() {
   };
 }
 
-// 插件安装仍按原流程等待重启。已加载的页面脚本可立即暂停键盘等输入监听。
+// 安装和替换仍在重启时生效。已加载的各入口可以立即暂停和恢复监听。
 function setPageScriptsActive(id, active) {
   const plugin = BiliLoader.plugins[id];
-  if (!plugin?.path?.injects?.pageScripts?.length) return;
+  if (!plugin || (plugin.pageScriptsActive !== false) === active) return;
   plugin.pageScriptsActive = active;
   for (const listener of plugin.activityListeners || []) {
     try { listener(active); } catch (error) { console.error("[BiliLoader] 同步页面脚本状态失败", error); }

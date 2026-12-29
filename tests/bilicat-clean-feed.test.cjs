@@ -12,6 +12,12 @@ async function setup(t) {
   const { jobs, worlds, ipc } = await startPreloads(t, { pageName: "index.html" });
   await jobs.get(id);
   const world = worlds.get(0);
+  // Linkedom 的 childList 会额外传递属性变动，模拟影子树未订阅属性时的浏览器行为。
+  world.MutationObserver = class extends world.MutationObserver {
+    observe(target, options) {
+      super.observe(target, !target.host || options.attributes || options.attributeFilter ? options : { ...options, attributeFilter: [] });
+    }
+  };
   const frames = new Map();
   let next = 0;
   world.requestAnimationFrame = fn => { frames.set(++next, fn); return next; };
@@ -147,4 +153,48 @@ test("追加商品卡和复用评论节点后更新净化，停用撤销未执�
   await flush();
   assert.ok(!hidden(thread));
   assert.equal(list.querySelector("style"), null);
+});
+
+test("同一帧把置顶商品移到新评论区时新影子树也生效，离页移除净化痕迹", async t => {
+  const { document, flush } = await setup(t);
+  const [first, second] = Array.from({ length: 2 }, () => {
+    const host = document.createElement("bili-comments");
+    document.body.append(host);
+    return host.attachShadow({ mode: "open" });
+  });
+  const thread = document.createElement("bili-comment-thread-renderer");
+  thread.data = { reply_control: { is_up_top: true }, content: { jump_url: { a: { extra: { goods_item_id: "42" } } } } };
+  first.append(thread);
+  await flush();
+  assert.ok(hidden(thread));
+  second.append(thread);
+  first.host.remove();
+  await flush();
+  assert.equal(first.querySelector("style"), null);
+  assert.ok(hidden(thread));
+  second.host.remove();
+  await flush();
+  assert.ok(!thread.hasAttribute("data-bc-clean-feed"));
+  assert.equal(second.querySelector("style"), null);
+});
+
+test("虚拟列表原位复用商品链接切为搜索蓝链后恢复普通置顶", async t => {
+  const { document, flush } = await setup(t);
+  const thread = document.createElement("bili-comment-thread-renderer");
+  thread.data = { reply_control: { is_admin_top: true }, content: {} };
+  const root = thread.attachShadow({ mode: "open" });
+  root.innerHTML = '<bili-comment-renderer id="comment"></bili-comment-renderer>';
+  const body = root.firstElementChild.attachShadow({ mode: "open" });
+  body.innerHTML = '<div id="content"><a data-type="goods"></a></div>';
+  document.body.append(thread);
+  await flush();
+  await flush();
+  assert.ok(hidden(thread));
+  const link = body.querySelector("a");
+  link.setAttribute("data-type", "search");
+  await flush();
+  assert.ok(!hidden(thread));
+  link.setAttribute("type", "goods");
+  await flush();
+  assert.ok(hidden(thread));
 });

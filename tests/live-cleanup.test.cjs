@@ -167,6 +167,23 @@ test("同一文档离开直播间时移除样式，返回时重新应用", async
 test("直播活动页不注入房间样式", async t => {
   (await room(t, "activity/index.html")).restored();
 });
+
+test("嵌套 desktop 帧不抢窗口拖动，销毁中的另一个窗口不阻断样式回收", async t => {
+  const { document, css, wc, app, restored } = await room(t, "desktop/123");
+  const header = document.createElement("div");
+  header.className = "app-live-header";
+  document.body.append(header);
+  assert.equal(css(".app-live-header", "-webkit-app-region"), undefined);
+  header.remove();
+  const exiting = new EventEmitter();
+  Object.defineProperty(exiting, "mainFrame", { get() { throw Error("frame detached"); } });
+  app.emit("web-contents-created", {}, exiting);
+  assert.doesNotThrow(() => exiting.emit("did-navigate-in-page"));
+  app.emit("will-quit");
+  assert.equal(wc.listenerCount("did-frame-finish-load"), 0);
+  assert.equal(exiting.listenerCount("did-frame-finish-load"), 0);
+  restored();
+});
 for (const mode of ["normal", "player-full-win over-hidden hide-aside-area", "fullscreen-fix"]) {
   test(`直播 ${mode} 点击 PC 侧栏按钮不切换全屏，聊天栏和播放器同步收放`, async t => {
     const { document, hidden, css, wc, app } = await room(t);
@@ -233,6 +250,46 @@ async function playerRoom(t, main = false) {
   await tick();
   return { ...state, aside, native, send, box, tick, fire };
 }
+
+test("同页换直播间不带走旧草稿，原生输入区整块卸载后不残留播控框", async t => {
+  const { aside, box, frame, wc, tick, document } = await playerRoom(t);
+  aside.setAttribute("style", "display:none");
+  await tick();
+  box().value = "只属于旧房间";
+  frame.url += "?tab=1";
+  wc.emit("did-navigate-in-page");
+  assert.equal(box().value, "只属于旧房间");
+  frame.url = "https://live.bilibili.com/blanc/555";
+  wc.emit("did-navigate-in-page");
+  assert.equal(box().value, "");
+  document.querySelector("#chat-control-panel-vm").remove();
+  await tick();
+  assert.ok(!box());
+});
+
+test("启用播控框后聊天输入控件本身隐藏时仍可见，停用后迟到的尺寸回调不复活它", async t => {
+  const { document, native, box, wc, tick } = await playerRoom(t);
+  const win = document.defaultView;
+  const callbacks = [];
+  const resize = win.ResizeObserver;
+  t.after(() => { win.ResizeObserver = resize; });
+  win.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; }
+    observe(target) { callbacks.push(() => this.cb([{ target, contentRect: { width: 240 } }])); }
+    disconnect() {}
+  };
+  patchConfig(id, { "live-player-danmaku-input": false });
+  native.setAttribute("style", "display:none");
+  patchConfig(id, { "live-player-danmaku-input": true });
+  wc.emit("did-frame-finish-load");
+  await tick();
+  assert.ok(box());
+  patchConfig(id, { "live-player-danmaku-input": false });
+  assert.ok(callbacks.length);
+  callbacks.slice().forEach(fn => fn());
+  await tick();
+  assert.ok(!box());
+});
 
 test("聊天栏可见时不重复显示，收起、全屏和恢复时跟随原生输入框", async t => {
   const { document, aside, native, box, tick, wc, hidden } = await playerRoom(t, true);

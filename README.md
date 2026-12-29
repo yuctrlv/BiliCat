@@ -26,8 +26,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/home.png" alt="星空猫夜首页，宽幅搜索框与侧栏布局、刷新按钮" /><br />首页 · 星空猫夜</td>
-    <td width="50%"><img src="docs/assets/screenshots/live.png" alt="侧栏收起后的直播画面与播控条弹幕输入框" /><br />直播 · 收起侧栏</td>
+    <td width="50%"><img src="docs/assets/screenshots/home.webp" alt="星空猫夜首页，宽幅搜索框与侧栏布局、刷新按钮" /><br />首页 · 星空猫夜</td>
+    <td width="50%"><img src="docs/assets/screenshots/live.webp" alt="侧栏收起后的直播画面与播控条弹幕输入框" /><br />直播 · 收起侧栏</td>
   </tr>
   <tr>
     <td><img src="docs/assets/screenshots/settings.png" alt="BiliCat 设置目录、弹幕屏蔽和首页净化开关" /><br />设置 · 弹幕与内容净化</td>

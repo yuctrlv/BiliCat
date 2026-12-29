@@ -129,6 +129,10 @@ export class PluginConfigView {
             text: "打开配置目录",
             onClick: () => management.openProfileFolder().catch(error => Toast.show({ content: error.message })),
           }),
+          new Button({
+            text: "导出脱敏诊断日志",
+            onClick: () => management.exportDiagnostics(true).catch(error => Toast.show({ content: error.message })),
+          }),
         ],
       });
       return null;

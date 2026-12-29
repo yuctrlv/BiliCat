@@ -120,7 +120,8 @@ test("播放器按开关清理分享参数，页面退出后恢复默认复制",
     delete global.window;
   });
   onPageLoaded("https://bilipc.bilibili.com/player.html", {
-    config: { get: key => settings[key] },
+    config: { get: key => settings[key], onChange: () => () => {} },
+    onDispose: fn => page.signal.addEventListener("abort", fn, { once: true }),
     signal: page.signal,
   });
   function copy() {

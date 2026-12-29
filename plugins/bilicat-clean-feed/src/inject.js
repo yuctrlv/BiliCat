@@ -40,7 +40,8 @@
   }
 
   function mark(node, hide) {
-    if (hide && !marked.has(node)) {
+    if (hide) {
+      // 节点可能在同一帧被另一棵影子树接收，原来的标记还在，但样式不会跨树。
       const state = roots.get(node.getRootNode());
       if (!state) return;
       if (!state.style) {
@@ -49,7 +50,7 @@
         (state.root.head ?? state.root).append(style);
         state.style = style;
       }
-      node.setAttribute(marker, "");
+      if (!node.hasAttribute(marker)) node.setAttribute(marker, "");
       marked.add(node);
     } else if (!hide && marked.delete(node)) node.removeAttribute(marker);
   }
@@ -104,7 +105,9 @@
       if ((pending.size || removed) && frame == null) frame = requestAnimationFrame(flush);
     });
     roots.set(root, { root, owner, observer });
-    observer.observe(root, { childList: true, subtree: true, characterData: !!owner || charge });
+    observer.observe(root, { childList: true, subtree: true, characterData: !!owner || charge,
+      ...(owner ? { attributeFilter: ["type", "data-type"] } : {}),
+    });
     collect(root);
   }
 

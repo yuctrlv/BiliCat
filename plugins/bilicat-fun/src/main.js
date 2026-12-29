@@ -35,26 +35,37 @@ exports.onActivate = ctx => {
     clock = next;
     if (!active || now - saved >= 60000) flush();
   }
-  config.onChange(key => {
-    if (key === "track") { last = Date.now(); clock = { ...clock, streak: 0 }; dirty = true; flush(); }
-  });
   const pause = () => { suspended = true; sample(); };
   const resume = () => { last = Date.now(); suspended = false; };
-  let disposed = false;
-  app.whenReady().then(() => {
-    if (disposed) return;
-    powerMonitor.on("suspend", pause);
-    powerMonitor.on("resume", resume);
-  });
-  app.on("before-quit", flush);
-  const timer = setInterval(sample, 10000);
-  ctx.onDispose(() => {
-    disposed = true;
-    app.off("before-quit", flush);
+  let enabled = false, timer;
+  function detach() {
     clearInterval(timer);
+    timer = null;
+    app.off("before-quit", flush);
     powerMonitor.off("suspend", pause);
     powerMonitor.off("resume", resume);
-  });
+  }
+  function refresh() {
+    if (!enabled || !config.get("track")) {
+      if (!timer) return;
+      detach();
+      clock = { ...clock, streak: 0 };
+      dirty = true;
+      return flush();
+    }
+    if (timer || !app.isReady()) return;
+    resume();
+    saved = last;
+    powerMonitor.on("suspend", pause);
+    powerMonitor.on("resume", resume);
+    app.on("before-quit", flush);
+    timer = setInterval(sample, 10000);
+  }
+  ctx.onPageScriptsActiveChange(value => { enabled = value; refresh(); });
+  config.onChange(key => { if (key === "track") refresh(); });
+  if (!app.isReady()) app.whenReady().then(refresh);
+  // 卸载时配置接口已失效，只解除监听。
+  ctx.onDispose(() => { enabled = false; if (timer) detach(); });
   ctx.ipc.handle("reset", async () => {
     last = Date.now();
     await config.set("clock", empty());

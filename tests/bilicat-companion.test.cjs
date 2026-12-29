@@ -35,8 +35,10 @@ test("跨窗设置请求唤醒主窗口，重置时长后不会写回旧值", as
   });
   const state = { clock: { total: hour }, track: true };
   const handlers = {};
+  let setActive, changed;
   main.onActivate({
-    config: { get: key => state[key], async set(key, value) { state[key] = value; }, onChange() {} },
+    config: { get: key => state[key], async set(key, value) { state[key] = value; }, onChange(fn) { changed = fn; } },
+    onPageScriptsActiveChange(fn) { setActive = fn; fn(true); },
     ipc: { handle(key, handler) { handlers[key] = handler; } },
     onDispose(fn) { t.after(fn); },
   });
@@ -51,6 +53,29 @@ test("跨窗设置请求唤醒主窗口，重置时长后不会写回旧值", as
   electron.powerMonitor.emit("suspend");
   t.mock.timers.tick(10000);
   assert.equal(state.clock.streak, 0);
+  electron.powerMonitor.emit("resume");
+  t.mock.timers.tick(10000);
+  setActive(false);
+  assert.equal(electron.powerMonitor.listenerCount("resume"), 0);
+  assert.equal(app.listenerCount("before-quit"), 0);
+  for (let i = 0; i < 8; i++) t.mock.timers.tick(10000);
+  assert.equal(state.clock.total, 70000);
+  setActive(true);
+  assert.equal(electron.powerMonitor.listenerCount("resume"), 1);
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(10000);
+  assert.equal(state.clock.total, 130000);
+  state.track = false;
+  changed("track");
+  assert.equal(electron.powerMonitor.listenerCount("resume"), 0);
+});
+
+test("到下一成长阶段刚好还差百分之一小时，提示不多算且最后一毫秒不提前升级", async () => {
+  const { growth } = await import("../plugins/bilicat-fun/src/companion.js");
+  for (const [index, hours] of [2,10,30,100].entries()) {
+    assert.match(growth(hours * hour - 36000).message, /0\.01 小时/);
+    assert.equal(growth(hours * hour - 1).current, index);
+    assert.equal(growth(hours * hour).current, index + 1);
+  }
 });
 
 test("猫猫成长分界、夜间时段、整点及独立成就开关", async () => {

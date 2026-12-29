@@ -1,4 +1,5 @@
 import { mountVideoSidebar } from "./modules/videoSidebar.js";
+import { mountVideoCover } from "./modules/videoCover.js";
 import { mountAutoNext } from "./modules/autoNext.js";
 import { sleepSetting } from "./modules/sleep/settings.js";
 import { visibilitySettings } from "./modules/visibility/settings.js";
@@ -10,21 +11,29 @@ import { playerAdSetting } from "./modules/player-ad/settings.js";
 import { stealthSetting } from "./modules/stealth/settings.js";
 import { cdnSettings } from "./modules/custom-cdn/settings.js";
 
+// 插件中心的临时停用也应释放当前窗口和路由上的资源，重新启用时只挂一次。
+function whileActive(ctx, mount) {
+  if (ctx.whileActive) ctx.whileActive(mount);
+  else mount(ctx);
+}
+
 export function onReady(ctx) {
-  if (location.pathname === "/player.html") {
+  if (location.pathname === "/player.html") whileActive(ctx, ctx => {
     mountAutoNext(ctx);
     mountVideoSidebar(ctx);
-  }
+  });
 }
 
 export function onPageLoaded(url, ctx) {
-  if (url.includes("#/page/home/recommends")) {
-    mountContextMenu(ctx);
-  }
-  if (url.includes("/player.html")) {
-    mountShareCleanup(ctx);
-    mountAvNumbers(ctx);
-  }
+  whileActive(ctx, ctx => {
+    if (url.includes("#/page/home/recommends")) mountContextMenu(ctx);
+    const player = url.includes("/player.html");
+    if (player) {
+      mountShareCleanup(ctx);
+      mountAvNumbers(ctx);
+    }
+    mountVideoCover(ctx, player);
+  });
 }
 
 export function onSettingsPageLoaded(view, ctx) {
@@ -50,6 +59,10 @@ export function onSettingsPageLoaded(view, ctx) {
     id: "bl-video-item",
     name: "视频",
     children: [
+      view.bind(ctx.config, "video-cover", window.BiliComponents.Checkbox, {
+        label: "视频封面右键菜单",
+        description: "右键视频卡片或播放页详情标题，查看封面大图或复制封面链接。",
+      }),
       avNumberSetting(view, ctx),
       shareSetting(view, ctx),
       playerAdSetting(view, ctx),

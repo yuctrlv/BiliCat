@@ -73,6 +73,7 @@ export class ContextMenu {
       if (closeActiveMenu !== close) return;
       controller.abort();
       menu.remove();
+      style.remove();
       closeActiveMenu = null;
     };
     closeActiveMenu = close;

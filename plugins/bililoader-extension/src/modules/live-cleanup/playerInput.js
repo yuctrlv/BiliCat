@@ -2,8 +2,11 @@
 module.exports = function playerInput(enabled) {
   const win = document.defaultView;
   const key = "__bilicatLivePlayerInput";
-  if (!enabled) return win[key]?.dispose();
+  const room = location.pathname;
+  if (!enabled || win[key]?.room !== room) win[key]?.dispose();
+  if (!enabled) return;
   if (win[key]) return win[key].sync();
+  let disposed = false;
 
   const slot = document.createElement("div");
   slot.id = "bilicat-live-danmaku";
@@ -58,7 +61,7 @@ module.exports = function playerInput(enabled) {
   }
   function submit() {
     const value = input.value;
-    if (pending || composing || !value.trim()) return;
+    if (disposed || !slot.isConnected || location.pathname !== room || pending || composing || !value.trim()) return;
     const { field, send } = controls();
     if (!field || field.disabled || field.readOnly || !send || send.disabled) return;
     const proto = field.localName === "textarea" ? win.HTMLTextAreaElement : win.HTMLInputElement;
@@ -133,9 +136,9 @@ module.exports = function playerInput(enabled) {
     }
   }, true);
 
-  function visible(panel) {
+  function visible(panel, field) {
     if (document.fullscreenElement && !document.fullscreenElement.contains(panel)) return false;
-    for (let el = panel; el; el = el.parentElement) {
+    for (let el = field; el; el = el.parentElement) {
       const css = win.getComputedStyle(el);
       if (el.hidden || css.display === "none" || css.visibility === "hidden" || css.opacity === "0") return false;
     }
@@ -160,6 +163,7 @@ module.exports = function playerInput(enabled) {
   let watched;
   let frame;
   function schedule() {
+    if (disposed) return;
     if (!win.requestAnimationFrame) return sync();
     if (frame == null) frame = win.requestAnimationFrame(() => {
       frame = null;
@@ -168,6 +172,7 @@ module.exports = function playerInput(enabled) {
   }
   const resize = win.ResizeObserver && new win.ResizeObserver(schedule);
   function sync() {
+    if (disposed) return;
     const right = document.querySelector("#live-player .live-web-player-controller .control-area .right-area");
     const { panel, field, send } = controls();
     if (watched !== panel) {
@@ -175,7 +180,7 @@ module.exports = function playerInput(enabled) {
       watched = panel;
       if (panel) resize?.observe(panel);
     }
-    const chatVisible = field && send && visible(panel);
+    const chatVisible = field && send && visible(panel, field);
     if (chatVisible && (document.fullscreenElement || document.body.classList.contains("fullscreen-fix"))) {
       if (!duplicate.isConnected) document.head.append(duplicate);
     } else duplicate.remove();
@@ -207,7 +212,8 @@ module.exports = function playerInput(enabled) {
     attributeFilter: ["class", "style", "hidden", "maxlength", "placeholder", "data-bc-chat"] });
   listen(document, "fullscreenchange", sync);
   listen(win, "resize", schedule);
-  win[key] = { sync, dispose() {
+  win[key] = { room, sync, dispose() {
+    disposed = true;
     observer.disconnect();
     if (frame != null) win.cancelAnimationFrame(frame);
     duplicate.remove();

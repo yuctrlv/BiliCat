@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
-  BiliLoader, handlers, PluginMainLoader, readConfig, resolveDependencies,
+  BiliLoader, handlers, PluginMainLoader, readConfig, resolveDependencies, manager, patchConfig,
   loadPluginsIfEnabled, fixture, clientFrame, mockMain, startPreloads,
 } = require("./helpers.cjs");
 
@@ -108,7 +108,7 @@ test("挂起的 Preload 只阻塞依赖方，停止时立即释放", async t => 
 
 test("页面脚本失败后清理样式并阻止依赖插件的预加载和页面脚本", async t => {
   const code = "ctx.insertCSS(ctx.pluginId);";
-  preloadPlugin("base", code, { pageScript: 'throw new Error("script failed");' });
+  preloadPlugin("base", code, { pageScript: 'ctx.onDispose(() => window.reverted = true); throw new Error("script failed");' });
   preloadPlugin("dependent", code, { dependencies: ["base"], pageScript: "window.dependent = true;" });
   preloadPlugin("separate", code, { pageScript: "window.separate = true;" });
   loadPluginsIfEnabled();
@@ -118,8 +118,80 @@ test("页面脚本失败后清理样式并阻止依赖插件的预加载和页�
   assert.match(await jobs.get("dependent"), /依赖.*base/);
   assert.equal(await jobs.get("separate"), null);
   assert.equal(worlds.get(0).window.separate, true);
+  assert.equal(worlds.get(0).window.reverted, true);
   assert.equal(worlds.get(0).window.dependent, undefined);
   assert.deepEqual(styles, new Set(["separate"]));
+});
+
+test("首屏脚本和样式在预加载失败或窗口关闭时随插件清理，关闭后忽略通知", async t => {
+  for (const id of ["broken", "ok"]) {
+    const dir = path.join(BiliLoader.path.plugins, id);
+    fixture(dir, id, "1.0.0", { injects: { preload: "preload.js", documentStart: ["renderer.js"] } });
+    fs.writeFileSync(path.join(dir, "preload.js"), id === "broken" ? 'throw new Error("failed")' : "");
+    fs.writeFileSync(path.join(dir, "renderer.js"), `
+      window.${id} = 1;
+      ctx.onDispose(() => window.${id}--);
+      ctx.config.onChange(() => window.${id}++);
+    `);
+  }
+  loadPluginsIfEnabled();
+  for (const id of ["broken", "ok"]) BiliLoader.plugins[id].startupCSS = () => id;
+  t.mock.method(console, "error", () => {});
+  const { jobs, page, ipc, styles, worlds } = await startPreloads(t, { pageName: "index.html" });
+  await Promise.all(jobs.values());
+  const win = worlds.get(0).window;
+  assert.equal(win.broken, 0);
+  assert.equal(win.ok, 1);
+  assert.deepEqual(styles, new Set(["ok"]));
+  page.dispatchEvent(new Event("pagehide"));
+  ipc.emit("BiliLoader.configChanged", {}, "ok", { n: 1 }, ["n"]);
+  assert.equal(win.ok, 0);
+  assert.equal(styles.size, 0);
+  assert.deepEqual(ipc.eventNames(), []);
+});
+
+test("主插件在窗口就绪后失败时停止独立网页和内嵌帧的脚本，保留其他插件", async t => {
+  mockMain(t);
+  for (const id of ["bad", "good"]) {
+    const dir = path.join(BiliLoader.path.plugins, id);
+    fixture(dir, id, "1.0.0", { injects: { main: "main.js", pageScripts: ["renderer.js"] } });
+    fs.writeFileSync(path.join(dir, "main.js"), `
+      exports.onBiliAppReady = (_, ctx) => { if (ctx.pluginId === "bad") throw new Error("failed") };
+    `);
+    fs.writeFileSync(path.join(dir, "renderer.js"),
+      `window.${id} = true; ctx.onDispose(() => window.${id} = false);`);
+  }
+  loadPluginsIfEnabled();
+  const loader = new PluginMainLoader();
+  loader.initialize();
+  const frames = await Promise.all([true, false].map(isMainFrame =>
+    startPreloads(t, { isMainFrame, webURL: "https://live.bilibili.com/" })));
+  for (const frame of frames) assert.equal(frame.worlds.get(0).window.bad, true);
+  loader.onBiliAppReady({});
+  for (const { worlds, page, ipc } of frames) {
+    const win = worlds.get(0).window;
+    assert.equal(win.bad, false);
+    assert.equal(win.good, true);
+    page.dispatchEvent(new Event("pagehide"));
+    assert.equal(win.good, false);
+    assert.deepEqual(ipc.eventNames(), []);
+  }
+});
+
+test("重复扫描只执行当前版本的脚本，停用后新窗口不再注入旧版本", async t => {
+  const id = "rescanned";
+  preloadPlugin(id, "", { pageScript: 'window.oldVersion = true;' });
+  loadPluginsIfEnabled();
+  preloadPlugin(id, "", { pageScript: 'window.count = (window.count || 0) + 1;' });
+  loadPluginsIfEnabled();
+  const webURL = "https://live.bilibili.com/";
+  const { worlds } = await startPreloads(t, { webURL });
+  assert.deepEqual(BiliLoader.pluginOrder, [id]);
+  assert.equal(worlds.get(0).window.oldVersion, undefined);
+  assert.equal(worlds.get(0).window.count, 1);
+  loadPluginsIfEnabled({ enabled: false });
+  const next = await startPreloads(t, { webURL });
+  assert.equal(next.worlds.size, 0);
 });
 
 test("客户端就绪或窗口创建失败后注销 IPC 和后续钩子", async t => {
@@ -271,6 +343,45 @@ test("快速导航只卸载一次，并取消已经过期的页面", async t => 
   loader.dispose();
 });
 
+test("插件中心开关同步到已打开和新开的渲染窗口，页面订阅随路由释放", async t => {
+  const { PluginRendererLoader } = await import("../packages/core/src/plugin_loader/renderer.js");
+  const events = [];
+  const id = "only-renderer";
+  const dir = path.join(BiliLoader.path.plugins, id);
+  fixture(dir, id, "1.0.0");
+  fs.writeFileSync(path.join(dir, "renderer.js"), `
+    export function onReady(ctx) {
+      ctx.onActiveChange(value => recordPluginEvent("ready " + value));
+    }
+    export function onPageLoaded(url, ctx) {
+      ctx.config.onChange(() => recordPluginEvent("config " + url));
+      ctx.onActiveChange(value => recordPluginEvent(url + " " + value));
+    }
+  `);
+  global.recordPluginEvent = value => events.push(value);
+  t.after(() => { delete global.recordPluginEvent; });
+  loadPluginsIfEnabled();
+  async function start() {
+    const { runtime } = await startPreloads(t);
+    const loader = new PluginRendererLoader();
+    await loader.initialize(runtime.plugins, runtime.onPluginsStopped);
+    return loader;
+  }
+  const first = await start();
+  const page = new AbortController();
+  await first.navigate({ url: "A", signal: page.signal });
+  page.abort();
+  await first.navigate({ url: "B", signal: new AbortController().signal });
+  patchConfig(id, { test: true });
+  manager.setPluginEnabled(id, false);
+  manager.setPluginEnabled(id, false);
+  const second = await start();
+  first.dispose();
+  manager.setPluginEnabled(id, true);
+  second.dispose();
+  assert.deepEqual(events, ["ready true", "A true", "B true", "config B", "ready false", "B false", "ready false", "ready true"]);
+});
+
 test("诊断导出在启动队列清空后保留安全事件，文件和复制内容一致，取消不写入", async t => {
   const { electron, patchConfig } = require("./helpers.cjs");
   const { log, clearLogs } = require("../packages/core/src/logger.js");
@@ -303,4 +414,23 @@ test("诊断导出在启动队列清空后保留安全事件，文件和复制�
   electron.app.getVersion = () => "1.2.3 private@example.org";
   assert.doesNotMatch(await management.exportDiagnostics(false), /private@example/);
   assert.doesNotMatch(text, /cookie|SESSDATA|secret|authorization|bearer|sensitive|87654321|private|alice|bob|https?:|@/i);
+});
+
+test("损坏全局配置或版本查询异常时仍可导出脱敏诊断，配置原文不会泄漏", async t => {
+  const { electron } = require("./helpers.cjs");
+  const { management } = clientFrame("index.html").runtime;
+  const filePath = path.join(BiliLoader.path.profile, "safe.txt");
+  electron.app.getVersion = () => { throw new Error("private@example.org"); };
+  electron.dialog = { showSaveDialog: async () => ({ filePath }) };
+  t.after(() => { delete electron.app.getVersion; delete electron.dialog; });
+  const raw = 'private@example.org secret';
+  fs.writeFileSync(BiliLoader.path.config, raw);
+  assert.equal(await management.exportDiagnostics(true), true);
+  const text = fs.readFileSync(filePath, "utf8");
+  assert.match(text, /客户端 未知/);
+  assert.match(text, /插件列表.*读取失败/);
+  assert.doesNotMatch(text, /private|secret|example|@/);
+  assert.equal(fs.readFileSync(BiliLoader.path.config, "utf8"), raw);
+  electron.dialog.showSaveDialog = async () => ({ filePath: BiliLoader.path.profile });
+  await assert.rejects(management.exportDiagnostics(true), /^Error: 无法保存诊断日志$/);
 });

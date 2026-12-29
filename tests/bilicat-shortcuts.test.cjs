@@ -89,6 +89,24 @@ test("搜索、弹幕、评论、选择框及输入法合成期间不吞键", as
   assert.equal(received.length, 5);
 });
 
+test("输入法选字或移出编辑框后松键，不补发未按下的快捷键", async t => {
+  const { win, press } = await player(t, { play: { customKey: "K" } });
+  const released = [];
+  win.addEventListener("keyup", event => released.push(event.code));
+  const release = () => win.dispatchEvent(new KeyEvent("keyup", { code: "KeyK" }));
+  win.dispatchEvent(new Event("compositionstart"));
+  assert.equal(press("KeyK"), false);
+  win.dispatchEvent(new Event("compositionend"));
+  release();
+  for (const extra of [{ key: "Process" }, { keyCode: 229 }, { composedPath: () => [{ tagName: "INPUT" }] }]) {
+    assert.equal(press("KeyK", extra), false);
+    release();
+  }
+  assert.equal(press("KeyK"), true);
+  release();
+  assert.deepEqual(released, ["KeyK", "KeyK", "KeyK", "KeyK", "Space"]);
+});
+
 test("冲突检查识别默认键、组合键别名和已释放的按键", async t => {
   const { win } = await player(t, {});
   const { conflict } = win.__bilicatShortcuts;
@@ -237,6 +255,21 @@ test("单独松开修饰键可录制屏蔽，组合键不提前结束录制", as
   assert.equal(press("KeyK", { ctrlKey: true }), false);
 });
 
+test("录制不把中文候选键和切换输入法的 Shift 误保存，结束后释放合成监听", async t => {
+  const { render, click, press, changes, win } = await editor(t);
+  click(render(), "＋ 录制屏蔽按键");
+  press("ShiftLeft", { key: "Shift", shiftKey: true });
+  win.dispatchEvent(new Event("compositionstart"));
+  assert.equal(press("Space", { key: " " }), false);
+  win.dispatchEvent(new Event("compositionend"));
+  win.dispatchEvent(new KeyEvent("keyup", { code: "ShiftLeft", key: "Shift" }));
+  assert.equal(press("KeyA", { key: "Process" }), false);
+  assert.equal(changes.length, 0);
+  press("Tab");
+  assert.deepEqual([...changes[0]], ["Tab"]);
+  for (const kind of ["compositionstart", "compositionend"]) assert.equal(getEventListeners(win, kind).length, 0);
+});
+
 for (const embedded of [false, true]) {
   test((embedded ? "主窗口内嵌" : "独立") + "直播间在无 preload 子帧中拦截、改键并随停用还原", async t => {
     const { EventEmitter } = require("node:events");
@@ -279,7 +312,8 @@ for (const embedded of [false, true]) {
     wc.mainFrame.framesInSubtree = [...new Set([wc.mainFrame, shell])];
     app.emit("web-contents-created", {}, wc);
     wc.emit("dom-ready");
-    wc.mainFrame.framesInSubtree.push(child);
+    const other = { url: "https://example.org/123", executeJavaScript: t.mock.fn() };
+    wc.mainFrame.framesInSubtree.push(child, other);
     wc.emit("did-frame-finish-load", {}, false);
     wc.emit("did-frame-finish-load", {}, false);
     for (const frame of [shell, child]) {
@@ -303,6 +337,13 @@ for (const embedded of [false, true]) {
     assert.equal(child.press("KeyA"), false);
     child.window.dispatchEvent(new Event("compositionend"));
     assert.equal(child.press("KeyA"), true);
+    assert.equal(other.executeJavaScript.mock.callCount(), 0);
+    const frames = wc.mainFrame.framesInSubtree;
+    Object.defineProperty(wc.mainFrame, "framesInSubtree", {
+      configurable: true, get() { throw new Error("Frame was disposed"); },
+    });
+    assert.doesNotThrow(() => wc.emit("did-frame-navigate"));
+    Object.defineProperty(wc.mainFrame, "framesInSubtree", { value: frames });
     patchConfig(id, { rules: { openMain: { customKey: "Shift+K" }, fullscreen: { customKey: "T" } } });
     for (const frame of [shell, child]) {
       frame.received.length = 0;

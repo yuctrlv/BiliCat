@@ -8,8 +8,9 @@ export function store(name) {
 
 export function progress(info) {
   const { current_level: level, current_exp: exp, next_exp: goal, current_min: start = 0 } = info;
+  if (!Number.isInteger(level) || level < 0 || level > 6 || !Number.isSafeInteger(exp) || exp < 0) throw new Error("等级信息不完整");
   if (level === 6) return { label: "LV6 · 已满级 ✦", percent: 100, detail: "累计 " + exp + " 经验" };
-  if (![level, exp, goal, start].every(Number.isFinite) || goal <= start) throw new Error("等级信息不完整");
+  if (![goal, start].every(Number.isSafeInteger) || start < 0 || goal <= start) throw new Error("等级信息不完整");
   const left = Math.max(0, goal - exp);
   return {
     label: "LV" + level + " → LV" + (level + 1) + "　" + exp + " / " + goal,
@@ -58,7 +59,6 @@ export function mountAccount(ctx) {
     @container (max-width: 680px) { .bc-exp {width:100%;margin-top:12px;position:relative;top:auto;right:auto;z-index:0} }
     .login-item:has(.bc-exp) {min-height:146px}
   `;
-  document.head.append(style);
   const panel = document.createElement("aside");
   panel.className = "bc-exp";
   const button = document.createElement("button");
@@ -66,7 +66,7 @@ export function mountAccount(ctx) {
   button.title = "刷新经验和今日任务";
   button.setAttribute("aria-label", button.title);
   button.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>';
-  let card, mid, day, controller, expiry = 0, lastClick = -Infinity;
+  let card, mid, day, controller, checkedAt, expiry = 0, lastClick = -Infinity;
   function render(stats, tasks, message = "") {
     panel.replaceChildren(button);
     if (stats) {
@@ -98,7 +98,8 @@ export function mountAccount(ctx) {
     const target = ctx.config.get("experience") && user?.isLogin && user.mid &&
       document.querySelector(".app_settings .settings_content--item.login-item .user-info")?.closest(".login-item");
     const now = Date.now(), today = localDay(now);
-    const changed = target !== card || mid !== user?.mid || day !== today;
+    const changed = target !== card || mid !== user?.mid || day !== today || now < checkedAt;
+    checkedAt = now;
     if (!changed && !force && (controller || now < expiry)) return;
     controller?.abort();
     controller = null;
@@ -122,6 +123,7 @@ export function mountAccount(ctx) {
     const request = controller = new AbortController();
     const { signal } = request;
     const timer = setTimeout(() => request.abort(), 9500);
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
     expiry = now + 300000;
     try {
       const [nav, tasks] = await Promise.all([
@@ -152,12 +154,13 @@ export function mountAccount(ctx) {
     }
   }
   button.onclick = () => {
-    if (controller || Date.now() - lastClick < 2000) return;
-    lastClick = Date.now();
+    const now = Date.now();
+    if (controller || (now >= lastClick && now - lastClick < 2000)) return;
+    lastClick = now;
     sync(true);
   };
   // 前台定点刷新，后台休眠或系统时钟变化由轮询和回到前台时的检查补足。
-  let midnight;
+  let midnight, timer;
   function scheduleMidnight() {
     clearTimeout(midnight);
     const next = new Date();
@@ -168,19 +171,31 @@ export function mountAccount(ctx) {
     scheduleMidnight();
     sync();
   }
-  scheduleMidnight();
-  document.addEventListener("visibilitychange", resume);
-  const timer = setInterval(sync, 1200);
-  ctx.onDispose(ctx.config.onChange(key => { if (key === "experience") sync(); }));
-  ctx.onDispose(() => {
+  function stop() {
     clearInterval(timer);
+    timer = undefined;
     clearTimeout(midnight);
     document.removeEventListener("visibilitychange", resume);
     controller?.abort();
     controller = null;
-    button.onclick = null;
+    card = null;
     panel.remove();
     style.remove();
-  });
-  sync();
+  }
+  function update() {
+    if (ctx.config.get("experience") !== true) {
+      cache = null;
+      return stop();
+    }
+    if (timer == null) {
+      document.head.append(style);
+      scheduleMidnight();
+      document.addEventListener("visibilitychange", resume);
+      timer = setInterval(sync, 1200);
+    }
+    sync();
+  }
+  ctx.onDispose(ctx.config.onChange(key => { if (key === "experience") update(); }));
+  ctx.onDispose(() => { stop(); button.onclick = null; });
+  update();
 }

@@ -280,7 +280,7 @@ ipcMain.on("BiliLoader.documentStart", event => {
     }
   }
   event.returnValue = styles.concat(earlyScripts.filter(script => !BiliLoader.pluginErrors[script.id]).map(script => ({
-    ...script, config: readConfig(script.id),
+    ...script, config: readConfig(script.id), active: BiliLoader.plugins[script.id].pageScriptsActive !== false,
   })));
 });
 
@@ -300,6 +300,12 @@ ipcMain.on("BiliLoader.getPageScripts", (event, pluginId) => {
 
 // 启动插件加载流程
 function loadPluginsIfEnabled(globalConfig = readConfig()) {
+  // 引导重试时彻底替换旧的脚本快照，特别是本次已经移除或停用的插件。
+  earlyScripts.length = 0;
+  pageScriptEntries.length = 0;
+  BiliLoader.plugins = Object.create(null);
+  BiliLoader.pluginOrder = [];
+  BiliLoader.pluginErrors = Object.create(null);
   if (!globalConfig.enabled) {
     log("插件功能未启用");
     return;

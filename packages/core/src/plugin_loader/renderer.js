@@ -9,13 +9,56 @@ function report(id, stage, error) {
 }
 
 function scopedContext(ctx, signal) {
+  function subscribe(register, listener) {
+    if (signal.aborted) return () => {};
+    const off = register((...args) => listener(...args));
+    const release = () => {
+      signal.removeEventListener("abort", release);
+      off();
+    };
+    if (signal.aborted) release();
+    else signal.addEventListener("abort", release, { once: true });
+    return release;
+  }
   return {
     ...ctx,
     signal,
+    config: {
+      ...ctx.config,
+      onChange: listener => subscribe(ctx.config.onChange, listener),
+    },
+    onActiveChange: listener => subscribe(ctx.onActiveChange, listener),
+    // 页面仍在时也可随插件中心开关暂停。每次恢复都得到独立的 signal 和清理列表。
+    whileActive(start) {
+      let current;
+      const off = subscribe(ctx.onActiveChange, active => {
+        current?.abort();
+        if (!active || signal.aborted) return;
+        const controller = current = new AbortController();
+        const fail = error => {
+          if (controller.signal.aborted) return;
+          controller.abort();
+          report(ctx.pluginId, "激活功能", error);
+        };
+        try {
+          const result = start(scopedContext(ctx, controller.signal));
+          if (result?.then) Promise.resolve(result).catch(fail);
+        } catch (error) { fail(error); }
+      });
+      const stop = () => {
+        signal.removeEventListener("abort", stop);
+        current?.abort();
+        current = null;
+      };
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop, { once: true });
+      return () => { off(); stop(); };
+    },
     onDispose(cleanup) {
       const dispose = () => {
         try {
-          cleanup();
+          const result = cleanup();
+          if (result?.then) Promise.resolve(result).catch(error => report(ctx.pluginId, "清理资源", error));
         } catch (error) {
           report(ctx.pluginId, "清理资源", error);
         }
@@ -32,8 +75,10 @@ export class PluginRendererLoader {
   scopes = new Map();
 
   initialize(plugins, onPluginsStopped) {
+    if (this.unsubscribe) this.dispose();
     for (const plugin of plugins) {
       const { id } = plugin;
+      delete rendererErrors[id];
       const scope = { lifetime: new AbortController(), page: null, deps: plugin.manifest.dependencies || [] };
       this.scopes.set(id, scope);
       const ready = Promise.all(scope.deps.map(dep => this.jobs.get(dep)));
@@ -68,9 +113,10 @@ export class PluginRendererLoader {
       const module = await import(`bililoader:///${path}`);
       if (controller.signal.aborted) return;
       const config = new ConfigManager(plugin.config);
-      const ctx = scopedContext({
+      const ctx = {
         pluginId: id,
         manifest: plugin.manifest,
+        onActiveChange: plugin.onActiveChange,
         config: {
           get: key => config.get(key),
           set: (key, value) => config.set(key, value),
@@ -84,11 +130,12 @@ export class PluginRendererLoader {
           },
         },
         assets: new AssetsManager(id),
-      }, controller.signal);
-      ctx.onDispose(() => config.dispose());
+      };
+      const lifetime = scopedContext(ctx, controller.signal);
+      lifetime.onDispose(() => config.dispose());
       await config.load();
       if (controller.signal.aborted) return;
-      await module.onReady?.(ctx);
+      await module.onReady?.(lifetime);
       if (!controller.signal.aborted) return { id, module, ctx, page: null };
     } catch (error) {
       controller.abort();
@@ -149,7 +196,8 @@ export class PluginRendererLoader {
   }
 
   dispose() {
-    this.unsubscribe();
+    this.unsubscribe?.();
+    this.unsubscribe = null;
     for (const id of [...this.scopes.keys()].reverse()) this.stop(id);
   }
 }

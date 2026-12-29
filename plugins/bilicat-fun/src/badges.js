@@ -73,7 +73,7 @@ export function mountBadges({ config, onDispose }) {
   function update() {
     dispose?.();
     dispose = null;
-    if (!config.get("badges")) return;
+    if (config.get("badges") !== true) return;
     const abort = new AbortController();
     const known = new Map();
     const refresh = new Set();
@@ -134,8 +134,9 @@ export function mountBadges({ config, onDispose }) {
       for (const sync of refresh) sync();
     });
     dispose = () => { abort.abort(); clearInterval(timer); off(); stop(); };
-    const url = config.get("snapshot") || (config.get("service") && config.get("service").replace(/\/$/, "") + "/uids.json");
-    if (url) loadSnapshot(url, abort.signal).then(list => {
+    const service = config.get("service");
+    const url = config.get("snapshot") || (typeof service === "string" && service && service.replace(/\/$/, "") + "/uids.json");
+    if (typeof url === "string" && url) loadSnapshot(url, abort.signal).then(list => {
       if (abort.signal.aborted) return;
       for (const [id, name] of list) known.set(String(id), name);
       for (const sync of refresh) sync();
@@ -150,10 +151,18 @@ export function mountBadges({ config, onDispose }) {
 
 export function mountRegistration({ config, onDispose }) {
   if (!location.pathname.endsWith("/index.html")) return;
-  let request, previous, retry = 0;
+  let request, previous, timer, retry = 0;
   async function sync() {
-    const service = config.get("register") && config.get("service");
-    const id = service && myUid();
+    const service = config.get("service");
+    // 损坏的字符串 "false" 不能视作用户同意公开 UID。
+    if (config.get("register") !== true || typeof service !== "string" || !service) {
+      clearInterval(timer);
+      request?.abort();
+      timer = request = previous = undefined;
+      return;
+    }
+    timer ??= setInterval(sync, 15000);
+    const id = myUid();
     const body = JSON.stringify({ uid: id, title: title(config.get("clock")?.total) });
     const key = id && service + body;
     if (previous === key && Date.now() < retry) return;
@@ -162,7 +171,8 @@ export function mountRegistration({ config, onDispose }) {
     if (!key) return;
     const controller = request = new AbortController();
     retry = Date.now() + 300000;
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    controller.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
     try {
       const endpoint = new URL(snapshotURL(service));
       if (endpoint.search || endpoint.hash) return;
@@ -173,9 +183,8 @@ export function mountRegistration({ config, onDispose }) {
       });
       if (response.ok && request === controller) retry = Date.now() + 86400000;
     } catch { /* 离线时稍后重试 */ }
-    finally { clearTimeout(timer); }
+    finally { clearTimeout(timeout); }
   }
-  const timer = setInterval(sync, 15000);
   onDispose(config.onChange(key => { if (["register","service","clock"].includes(key)) sync(); }));
   onDispose(() => { clearInterval(timer); request?.abort(); });
   sync();

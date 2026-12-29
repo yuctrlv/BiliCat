@@ -34,7 +34,7 @@ export function onSettingsPageLoaded(view, ctx) {
   const { config } = ctx;
   const { h, ref } = Vue;
   const { Checkbox, ContentDialog } = window.BiliComponents;
-  const { groups, items, binding, fromEvent, conflict, normalizeBlocked } = window.__bilicatShortcuts;
+  const { groups, items, binding, fromEvent, conflict, normalizeBlocked, isIME } = window.__bilicatShortcuts;
   const rules = ref(config.get("rules") || {});
   const blockedKeys = ref(normalizeBlocked(config.get("blockedKeys")));
   const recording = ref("");
@@ -46,9 +46,16 @@ export function onSettingsPageLoaded(view, ctx) {
     if (key === "rules") rules.value = value || {};
   }));
 
-  let pendingModifier;
+  let pendingModifier, composing = false;
+  function composition(event) {
+    composing = event.type === "compositionstart";
+    pendingModifier = null;
+  }
   function cancel() {
     pendingModifier = null;
+    composing = false;
+    window.removeEventListener("compositionstart", composition, { capture: true });
+    window.removeEventListener("compositionend", composition, { capture: true });
     window.removeEventListener("keyup", releaseModifier, { capture: true });
     recording.value = "";
     window.removeEventListener("keydown", record, { capture: true });
@@ -92,12 +99,15 @@ export function onSettingsPageLoaded(view, ctx) {
     }
   }
   function releaseModifier(event) {
-    if (pendingModifier && event.code === pendingModifier.code && !event.isComposing && event.keyCode !== 229) {
+    if (pendingModifier && event.code === pendingModifier.code && !composing && !isIME(event)) {
       accept(pendingModifier.key);
     }
   }
   function record(event) {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (composing || isIME(event)) {
+      pendingModifier = null;
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.key === "Escape" || event.code === "Escape") return cancel();
@@ -143,6 +153,8 @@ export function onSettingsPageLoaded(view, ctx) {
       if (active) return;
       event.currentTarget.focus();
       recording.value = id;
+      window.addEventListener("compositionstart", composition, { capture: true });
+      window.addEventListener("compositionend", composition, { capture: true });
       if (id === "block") window.addEventListener("keyup", releaseModifier, { capture: true });
       window.addEventListener("keydown", record, { capture: true });
     }, { "data-bc-recording": active ? "" : undefined, onBlur: cancel });
@@ -190,6 +202,7 @@ export function onSettingsPageLoaded(view, ctx) {
     ]),
   });
   ctx.onDispose(() => { cancel(); dialog.hide(); });
+  ctx.onActiveChange?.(active => { if (!active) { cancel(); dialog.hide(); } });
   function manage() {
     notice.value = "";
     return dialog.show();

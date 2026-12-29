@@ -5,14 +5,15 @@ export const stages = [
 const duration = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
 export function growth(total = 0) {
-  const hours = duration(total) / 3600000;
+  const elapsed = duration(total);
+  const hours = elapsed / 3600000;
   const current = stages.findLastIndex(([start]) => hours >= start);
   const start = stages[current][0];
   const next = stages[current + 1];
   return {
     current,
     progress: next ? (hours - start) / (next[0] - start) : 1,
-    message: next ? "再陪伴 " + (Math.ceil((next[0] - hours) * 100) / 100).toFixed(2)
+    message: next ? "再陪伴 " + (Math.ceil((next[0] * 3600000 - elapsed) / 36000) / 100).toFixed(2)
       + " 小时升级为「" + next[1] + "」" : "已达最高称号「" + stages[current][1] + "」",
   };
 }

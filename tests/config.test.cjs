@@ -165,3 +165,71 @@ test("Main 和 Preload 只通知变更字段，写入失败均拒绝且保留原
   await preload.saveRules();
   assert.deepEqual(readConfig(id).rules, [{ disabled: true }]);
 });
+
+test("损坏的插件配置在三种入口只读回退默认值，修好后仍可保存", async t => {
+  mockMain(t);
+  const id = "broken-profile";
+  const dir = path.join(BiliLoader.path.plugins, id);
+  fixture(dir, id, "1.0.0", { defaults: "defaults.json",
+    injects: { main: "main.js", renderer: "renderer.js", preload: "preload.js" } });
+  fs.writeFileSync(path.join(dir, "main.js"), 'exports.onActivate = ctx => ctx.ipc.handle("value", () => ctx.config.get("limit"));');
+  fs.writeFileSync(path.join(dir, "preload.js"), 'globalThis.limit = ctx.config.get("limit");');
+  fs.writeFileSync(path.join(dir, "defaults.json"), '{"limit":3}');
+  loadPluginsIfEnabled();
+  const data = BiliLoader.plugins[id].path.data;
+  fs.mkdirSync(data, { recursive: true });
+  const file = path.join(data, "config.json");
+  fs.writeFileSync(file, "{");
+  new PluginMainLoader().initialize();
+  const { runtime, ipc, jobs, worlds } = await startPreloads(t);
+  const config = runtime.plugins.find(plugin => plugin.id === id).config;
+  assert.equal(await jobs.get(id), null);
+  assert.equal(worlds.get(1000).limit, 3);
+  assert.equal(await ipc.invoke("BiliLoader.plugin." + id, "value"), 3);
+  assert.deepEqual(await config.read(), { limit: 3 });
+  await assert.rejects(config.patch({ limit: 4 }), SyntaxError);
+  assert.equal(fs.readFileSync(file, "utf8"), "{");
+  fs.writeFileSync(file, '{"other":true}');
+  await config.patch({ limit: 4 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { other: true, limit: 4 });
+});
+
+test("已有目标文件拒绝替换时清理自己的临时文件，并保留并发写入所得的原文件", t => {
+  const file = BiliLoader.path.config;
+  patchConfig("", { enabled: false });
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (to !== file) return rename(from, to);
+    throw Object.assign(new Error("目标已存在"), { code: "EEXIST" });
+  });
+  assert.throws(() => patchConfig("", { enabled: true }), /目标已存在/);
+  assert.equal(readConfig().enabled, false);
+  assert.deepEqual(fs.readdirSync(BiliLoader.path.profile), ["config.json"]);
+});
+
+test("配置快照按 JSON 格式统一落盘值和跨窗通知，拒绝无效根对象", async () => {
+  const { management } = clientFrame("index.html").runtime;
+  const seen = [];
+  management.config.onChange(config => seen.push(config));
+  const saved = await management.config.patch({ nested: { ignored: undefined, score: Infinity } });
+  assert.deepEqual(saved.nested, { score: null });
+  assert.deepEqual(seen[0], readConfig());
+  assert.deepEqual(saved, readConfig());
+  assert.throws(() => patchConfig("", { toJSON: () => [] }));
+  assert.deepEqual(readConfig(), saved);
+});
+
+test("子帧正在关闭时仍向同窗其他帧同步已保存配置", t => {
+  const id = "web-settings";
+  fixture(path.join(BiliLoader.path.plugins, id), id, "1.0.0", { injects: { pageScripts: ["renderer.js"] } });
+  loadPluginsIfEnabled();
+  const received = [];
+  const url = "https://live.bilibili.com/";
+  const mainFrame = { url, framesInSubtree: [
+    { get url() { throw new Error("frame destroyed"); } },
+    { url, send: (_channel, plugin, data) => received.push([plugin, data]) },
+  ] };
+  t.mock.method(electron.webContents, "getAllWebContents", () => [{ mainFrame, isDestroyed: () => false, send() {} }]);
+  patchConfig(id, { active: false });
+  assert.deepEqual(received, [[id, { active: false }]]);
+});

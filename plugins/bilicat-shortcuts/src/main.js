@@ -36,9 +36,13 @@ exports.onActivate = ctx => {
 
   function sync(wc) {
     if (wc.isDestroyed?.()) return;
-    const main = wc.mainFrame;
-    if (!main) return;
-    for (const frame of main.framesInSubtree || [main]) {
+    let frames;
+    try {
+      const main = wc.mainFrame;
+      if (!main) return;
+      frames = main.framesInSubtree || [main];
+    } catch { return; } // 跨站导航或窗口销毁时，读取帧树本身也可能抛错。
+    for (const frame of frames) {
       try {
         if (isRoom(frame.url)) rooms.add(frame);
         else if (!rooms.delete(frame) || !frame.url.startsWith("https://live.bilibili.com/")) continue;

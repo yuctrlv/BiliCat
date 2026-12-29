@@ -27,11 +27,12 @@ const runtime = {
   pluginOrder: [],
   pluginErrors: Object.create(null),
   pendingErrors: Object.create(null),
-  canInjectWebScripts(id) {
+  hasWebScripts(id) {
     const plugin = runtime.plugins[id];
-    return !runtime.pluginErrors[id]
-      && plugin.manifest.frames !== "main"
-      && plugin.path.injects.pageScripts.length > 0;
+    return plugin?.manifest.frames !== "main" && plugin?.path.injects.pageScripts.length > 0;
+  },
+  canInjectWebScripts(id) {
+    return !runtime.pluginErrors[id] && runtime.hasWebScripts(id);
   },
 };
 

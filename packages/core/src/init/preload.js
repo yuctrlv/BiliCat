@@ -10,6 +10,12 @@ if (!snapshot) {
 const stopped = new Set();
 const stopListeners = new Set();
 const configListeners = new Map();
+const activity = new Map(snapshot.plugins.map(({ id, active }) => [id, { active, listeners: new Set() }]));
+const removers = [];
+function listen(channel, listener) {
+  ipcRenderer.on(channel, listener);
+  removers.push(() => ipcRenderer.removeListener(channel, listener));
+}
 
 function notify(listeners, ...args) {
   for (const listener of listeners) {
@@ -19,10 +25,11 @@ function notify(listeners, ...args) {
   }
 }
 
-ipcRenderer.on("BiliLoader.pluginsStopped", (_event, ids) => {
+listen("BiliLoader.pluginsStopped", (_event, ids) => {
   for (const id of ids) {
     stopped.add(id);
     configListeners.delete(id);
+    activity.delete(id);
   }
   notify(stopListeners, ids);
 });
@@ -33,9 +40,16 @@ function onPluginsStopped(listener) {
   return () => stopListeners.delete(listener);
 }
 
-ipcRenderer.on("BiliLoader.configChanged", (_event, id, config, changedKeys) => {
+listen("BiliLoader.configChanged", (_event, id, config, changedKeys) => {
   const listeners = configListeners.get(id);
   if (listeners) notify(listeners, config, changedKeys);
+});
+
+listen("BiliLoader.pageScriptsActive", (_event, id, active) => {
+  const state = activity.get(id);
+  if (!state || state.active === active) return;
+  state.active = active;
+  notify(state.listeners, active);
 });
 
 function subscribe(id, listener) {
@@ -44,7 +58,7 @@ function subscribe(id, listener) {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) configListeners.delete(id);
+    if (!listeners.size && configListeners.get(id) === listeners) configListeners.delete(id);
   };
 }
 
@@ -52,7 +66,22 @@ function pluginBindings(id, signal) {
   function assertActive() {
     if (signal.aborted || stopped.has(id)) throw new Error("插件已停止：" + id);
   }
+  function untilAbort(off) {
+    signal.addEventListener("abort", off, { once: true });
+    return () => {
+      signal.removeEventListener("abort", off);
+      off();
+    };
+  }
   return {
+    onActiveChange(listener) {
+      assertActive();
+      const state = activity.get(id);
+      listener(state.active);
+      if (signal.aborted) return () => {};
+      state.listeners.add(listener);
+      return untilAbort(() => state.listeners.delete(listener));
+    },
     ipc: {
       invoke(method, ...args) {
         assertActive();
@@ -70,12 +99,7 @@ function pluginBindings(id, signal) {
       },
       onChange(listener) {
         assertActive();
-        const off = subscribe(id, listener);
-        signal.addEventListener("abort", off, { once: true });
-        return () => {
-          signal.removeEventListener("abort", off);
-          off();
-        };
+        return untilAbort(subscribe(id, listener));
       },
     },
   };
@@ -84,7 +108,7 @@ function pluginBindings(id, signal) {
 function createManagement(versions) {
   const callbacks = new Map();
   let sequence = 0;
-  ipcRenderer.on("BiliLoader.progress", (_event, id, progress) => {
+  listen("BiliLoader.progress", (_event, id, progress) => {
     try { callbacks.get(id)?.(progress); } catch (error) {
       console.error("[BiliLoader] 下载进度回调执行失败", error);
     }
@@ -128,9 +152,15 @@ module.exports = {
   pluginBindings,
   onPluginsStopped,
   management: snapshot.versions && createManagement(snapshot.versions),
+  dispose() {
+    for (const remove of removers.splice(0)) remove();
+    activity.clear();
+    configListeners.clear();
+    stopListeners.clear();
+  },
 };
 
-ipcRenderer.on("BiliLoader.log", (_event, ...args) => {
+listen("BiliLoader.log", (_event, ...args) => {
   console.log(
     "%cBili%cLoader%c → %s",
     "color: #00BFFF; font-weight: bold",

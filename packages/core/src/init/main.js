@@ -47,6 +47,7 @@ ipcMain.on("BiliLoader.bootstrap", event => {
     const { manifest, path } = BiliLoader.plugins[id];
     return {
       id, manifest, preload: path.injects.preload, renderer: path.injects.renderer,
+      active: BiliLoader.plugins[id].pageScriptsActive !== false,
       error: BiliLoader.pluginErrors[id],
     };
   });
@@ -64,7 +65,7 @@ function assertPlugin(event, id, ...entries) {
 ipcMain.on("BiliLoader.preloadConfig", (event, id) => {
   try {
     assertPlugin(event, id, "preload");
-    event.returnValue = { config: readConfig(id, true) };
+    event.returnValue = { config: readConfig(id) };
   } catch (error) {
     event.returnValue = { error: error.message };
   }
@@ -72,7 +73,7 @@ ipcMain.on("BiliLoader.preloadConfig", (event, id) => {
 
 ipcMain.handle("BiliLoader.rendererConfig", (event, id) => {
   assertPlugin(event, id, "renderer");
-  return readConfig(id, true);
+  return readConfig(id);
 });
 
 ipcMain.handle("BiliLoader.patchPluginConfig", (event, id, changes) => {
@@ -84,7 +85,11 @@ const { diagnostics } = require("./diagnostics.js");
 
 const management = {
   async exportDiagnostics(save) {
-    const text = diagnostics(BiliLoader.versions, electron.app.getVersion(), listPlugins());
+    // 当配置文件或插件目录无法读取时，也能导出其余信息。不得把异常原文写入诊断。
+    let clientVersion, inventory;
+    try { clientVersion = electron.app.getVersion(); } catch {}
+    try { inventory = listPlugins(); } catch {}
+    const text = diagnostics(BiliLoader.versions, clientVersion, inventory);
     if (!save) return text;
     const { canceled, filePath } = await electron.dialog.showSaveDialog({
       title: "导出脱敏诊断日志", defaultPath: "BiliCat-diagnostics.txt",

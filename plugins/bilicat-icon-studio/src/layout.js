@@ -23,11 +23,14 @@ const styles = `
     background: transparent; color: var(--text2); font: inherit; font-size: 10px; line-height: 12px;
   }
   .bc-page-action[hidden] { display: none; }
+  .bc-page-action, .bc-layout-picker > button {
+    margin: 0; min-width: 0; min-height: 0; box-sizing: border-box; white-space: nowrap; overflow: hidden;
+  }
   .bc-page-action:hover { background: var(--graph_bg_regular); color: var(--brand_pink); }
   .bc-page-action:active svg { transform: scale(.9); }
   @media (prefers-reduced-motion: no-preference) {
     .bc-page-top { animation: bc-top-in .16s ease-out; }
-    @keyframes bc-top-in { from { opacity: 0; transform: translate(-50%, -30%); } }
+    @keyframes bc-top-in { from { opacity: 0; } }
   }
   .bc-brand-enabled:not(:has(.app_header--left-logo-game)) .app_header--left-logo,
   .bc-brand-enabled:has(.app_header--left-logo-game) .bc-header-brand { display: none !important; }
@@ -256,7 +259,7 @@ export function mountLayout(ctx) {
     input?.blur();
   }
   function keydown(event) {
-    if (event.key === "Escape" && !event.isComposing) dismissSearch();
+    if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) dismissSearch();
   }
   function pointer(event) {
     pressed = event.target.closest?.(".search-panel,.search-panel-popover");
@@ -299,8 +302,6 @@ export function mountLayout(ctx) {
   function syncButtons(side) {
     buttonChanges.disconnect();
     const enabled = active && ctx.config.get("sidebar-page-actions");
-    if (enabled && !hideFloating.isConnected) document.head.append(hideFloating);
-    if (!enabled) hideFloating.remove();
     const group = enabled && side ? document.querySelector(floating) : null;
     if (group) buttonChanges.observe(group, { childList: true, subtree: true, attributeFilter: ["title"] });
     // 新版把听视频、发布动态和刷新都包在同款提示框里，只有刷新有这组标记。
@@ -356,29 +357,35 @@ export function mountLayout(ctx) {
         const stack = [picker, refresh, toTop].filter(node => node.parentNode === side);
         const gap = previous ? Math.max(42, center(last) - center(previous)) : 42;
         const room = bottom - top;
-        const pickerOnly = stack.length === 1 && stack[0] === picker;
-        const height = pickerOnly || room >= stack.length * 42 ? 42 : 34;
+        const height = room >= stack.length * 42 ? 42 : 34;
         const count = Math.min(stack.length, Math.floor(Math.max(0, room) / height));
         // 正常高度沿用原生行距，空间不足时先压缩间距，再收起放不下的末项。
         const step = Math.min(gap, (bottom - height / 2 - center(last)) / Math.max(1, count),
           count > 1 ? (room - height) / (count - 1) : Infinity);
-        const origin = stack[0].offsetParent?.getBoundingClientRect() ?? bounds;
-        const first = pickerOnly ? (previous ? 2 * center(last) - center(previous) : top + 21)
-          : Math.max(top + height / 2, center(last) + step);
+        // display:none 的 offsetParent 为 null。先还原可见性，再从视口坐标换算到父容器内边缘。
+        stack.forEach((node, index) => { node.hidden = index >= count; });
+        const parent = stack[0].offsetParent;
+        const origin = parent?.getBoundingClientRect() ?? bounds;
+        const x = bounds.left + bounds.width / 2 - origin.left - (parent?.clientLeft || 0) + (parent?.scrollLeft || 0);
+        const y = origin.top + (parent?.clientTop || 0) - (parent?.scrollTop || 0);
+        const first = Math.max(top + height / 2, center(last) + step);
         stack.forEach((node, index) => {
-          const y = first + index * Math.max(height, step);
-          node.hidden = index >= count || y - height / 2 < top || y + height / 2 > bottom + .01;
-          if (node !== picker) node.style.height = height + "px";
-          else trigger.style.height = height + "px";
-          node.style.left = bounds.left + bounds.width / 2 - origin.left + "px";
-          node.style.top = y - origin.top + "px";
+          const button = node === picker ? trigger : node;
+          button.style.width = Math.min(node === picker ? 40 : 44, bounds.width) + "px";
+          button.style.height = height + "px";
+          node.style.left = x + "px";
+          node.style.top = first + index * Math.max(height, step) - y + "px";
         });
         if (picker.hidden) toggle(false);
       } else {
         for (const node of [picker, refresh, toTop]) node.hidden = true;
+        toggle(false);
       }
       positionMenu();
     }
+    if ([refresh, toTop].some(button => button.isConnected && !button.hidden)) {
+      if (!hideFloating.isConnected) document.head.append(hideFloating);
+    } else hideFloating.remove();
     if (tabsLeft) root.style.setProperty("--bc-tabs-left", tabsLeft);
     if (!root.dataset.bcSearch || !row || limit == null) {
       clearSearch();

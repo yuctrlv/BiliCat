@@ -127,9 +127,14 @@ export function onSettingsPageLoaded(view, ctx) {
 
 | 文件 | 内容 | 尺寸 | KiB |
 | --- | --- | --- | ---: |
-| home.png | 星空首页、猫猫图标、布局与刷新 | 1440 × 930 | 1308.1 |
-| live.png | 收起侧栏、播控条弹幕胶囊 | 1440 × 810 | 1367.6 |
-| settings.png | 设置目录、弹幕与净化开关 | 1440 × 930 | 260.7 |
-| shortcuts.png | 管理快捷键 | 1440 × 930 | 190.4 |
+| home.webp | 星空首页、猫猫图标、布局与刷新 | 1440 × 930 | 406.4 |
+| live.webp | 收起侧栏、播控条弹幕胶囊 | 1440 × 810 | 339.9 |
+| settings.png | 设置目录、弹幕与净化开关 | 1440 × 930 | 227.4 |
+| shortcuts.png | 管理快捷键 | 1440 × 930 | 167.1 |
 
-node --test tests/*.test.cjs 与 node scripts/pack-release.mjs --check-only 各 160/160 通过，零跳过。版本 v1.0.0 和 136 个脚本语法检查通过。README 四条路径、PNG 完整性及 git diff --check 已核对。
+## 夜间第 5 轮 · 早间收尾
+
+- 「视频 → 视频封面右键菜单」默认开启（`video-cover`）。右键视频卡片或播放页详情标题可查看大图、复制原图链接。剪贴板不可用时可手动复制。关闭开关、停用插件或离页时释放菜单、样式、弹窗与监听，即使全局 document 已移除也能解绑。
+- 陪伴计时随插件及计时开关启停，暂停期间不累计时长。封面菜单、原生弹窗和剪贴板仍需在真实 Electron 客户端验证。
+- 首页和直播图以原尺寸转为 WebP（质量 100，有损），遮盖直播图左上角的数字标识。已检查四张图的内容、元数据、解码和 README 路径。
+- `node --test tests/*.test.cjs` 与 `node scripts/pack-release.mjs --check-only` 各 191/191 通过，零跳过。版本 v1.0.0 和 137 个脚本语法检查通过。

@@ -197,8 +197,8 @@ async function pageActionsFixture(t, frame) {
   const rows = side.querySelectorAll(".pages-item");
   rows.forEach((row, i) => { row.getBoundingClientRect = rect(14 + i * 68, 42); });
   const avatar = side.querySelector(".settings-item");
-  function resize(bottom) {
-    side.getBoundingClientRect = rect(0, bottom + 180);
+  function resize(bottom, bounds) {
+    side.getBoundingClientRect = bounds ? () => bounds : rect(0, bottom + 180);
     avatar.getBoundingClientRect = rect(bottom, 42);
     window.dispatchEvent(resizeEvent);
   }
@@ -319,6 +319,53 @@ test("短窗口侧栏给底部入口留出空间，恢复高度后显示完整�
   resize(620);
   assert.equal(action("refresh").style.top, "375px");
   assert.equal(action("top").style.top, "443px");
+});
+
+test("小数尺寸侧栏压缩单个排列按钮，恢复时按实际定位容器对齐三个操作", async t => {
+  const { ctx, native, side, resize, action } = await pageActionsFixture(t);
+  const picker = side.querySelector(".bc-layout-picker");
+  await ctx.config.set("sidebar-page-actions", false);
+  resize(302.25);
+  assert.equal(picker.hidden, false);
+  assert.ok(parseFloat(picker.style.top) + 21 <= 302.25);
+  resize(294.25);
+  assert.equal(picker.hidden, false);
+  assert.ok(parseFloat(picker.style.top) + 17 <= 294.25);
+  resize(293.75);
+  assert.equal(picker.hidden, true);
+  const parent = {
+    getBoundingClientRect: () => ({ left: 5.25, top: 6.5 }),
+    clientTop: 1, clientLeft: 1, scrollTop: 0, scrollLeft: 0,
+  };
+  Object.defineProperty(picker, "offsetParent", { get() { return this.hidden ? null : parent; } });
+  const top = document.createElement("button");
+  top.title = "回到顶部";
+  native.prepend(top);
+  await ctx.config.set("sidebar-page-actions", true);
+  resize(362.125, { left: 13.25, width: 36.5, height: 500, top: 0 });
+  const nodes = [picker, action("refresh"), action("top")];
+  for (const node of nodes) {
+    assert.equal(parseFloat(node.style.left) + 6.25, 31.5);
+    assert.ok(parseFloat((node === picker ? node.firstElementChild : node).style.width) <= 36.5);
+  }
+  const centers = nodes.map(node => parseFloat(node.style.top) + 7.5);
+  assert.ok(centers[0] >= 277 && centers[2] <= 345.125);
+  assert.ok(centers[1] - centers[0] >= 34 && centers[2] - centers[1] >= 34);
+});
+
+test("原生侧栏被移除时恢复右下角原生操作，侧栏回来后重新接管", async t => {
+  const { side, native, action } = await pageActionsFixture(t);
+  const covered = () => [...document.head.querySelectorAll("style")].some(style =>
+    [...style.sheet.cssRules].some(rule => rule.style?.display === "none" && native.matches(rule.selectorText)));
+  assert.ok(covered());
+  const parent = side.parentNode;
+  side.remove();
+  await flush();
+  assert.ok(!covered());
+  parent.prepend(side);
+  await flush();
+  assert.ok(covered());
+  assert.ok(action("refresh"));
 });
 
 function comment(host, mid) {
@@ -543,10 +590,15 @@ test("自动认亲仅主窗口明确开启并填写地址后匿名发送 UID 和
   const ctx = await client(t, "", funDefaults(), { UserInfoStore: { userInfo: { mid: 42, isLogin: true } } });
   location.pathname = "/index.html";
   const fetch = t.mock.method(global, "fetch", async () => Response.json({}));
+  const poll = t.mock.method(global, "setInterval");
+  const unpoll = t.mock.method(global, "clearInterval");
   (await import("../plugins/bilicat-fun/src/badges.js")).mountRegistration(ctx);
   await ctx.config.set("service", "https://cats.example/");
+  await ctx.config.set("register", "false");
   assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(poll.mock.callCount(), 0);
   await ctx.config.set("register", true);
+  assert.equal(poll.mock.callCount(), 1);
   const [url, options] = fetch.mock.calls[0].arguments;
   assert.equal(url, "https://cats.example/register");
   assert.deepEqual(JSON.parse(options.body), { uid: "42", title: "小奶猫" });
@@ -555,6 +607,7 @@ test("自动认亲仅主窗口明确开启并填写地址后匿名发送 UID 和
   assert.equal(options.referrerPolicy, "no-referrer");
   await ctx.config.set("register", false);
   assert.ok(options.signal.aborted);
+  assert.ok(unpoll.mock.calls.some(call => call.arguments[0] === poll.mock.calls[0].result));
 });
 
 test("历史按钮默认不接管，问号打开设置或永久关闭，合集阻止越界，单视频恢复历史", async t => {
@@ -1134,6 +1187,7 @@ test("遮罩隐藏时外部按下和 Esc 立即失焦，点击候选项不会打
   const fire = (node, type) => node.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { key: "Escape" }));
   fire(document.querySelector(".search-panel"), "pointerdown");
   fire(input, "mousedown");
+  input.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: "Escape", keyCode: 229 }));
   assert.equal(blur.mock.callCount(), 0);
   for (const type of ["pointerdown", "mousedown", "keydown"]) {
     fire(input, "focusin");
@@ -1226,4 +1280,33 @@ test("经验请求超时可手动重试，账号不匹配时不显示其他账�
   await flush();
   assert.match(document.body.textContent, /账号状态已变化/);
   assert.equal(document.querySelectorAll(".bc-exp span").length, 0);
+});
+
+test("系统时间同日回拨后丢弃未来经验缓存，手动刷新也不会被旧时间锁住", async t => {
+  const userInfo = { isLogin: true, mid: 95, level_info: { current_level: 6, current_exp: 30000 } };
+  const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"><div class="user-info"></div></div></div>', funDefaults(), { UserInfoStore: { userInfo } });
+  const now = +new Date(2026, 11, 30, 12);
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now });
+  const fetch = t.mock.method(global, "fetch", async url => Response.json({ code: 0,
+    data: url.endsWith("/nav") ? userInfo : { login: true, watch: true, share: false, coins: 30 } }));
+  (await import("../plugins/bilicat-fun/src/account.js")).mountAccount(ctx);
+  await flush();
+  const button = document.querySelector(".bc-exp button");
+  button.click();
+  await flush();
+  assert.equal(fetch.mock.callCount(), 4);
+  t.mock.timers.setTime(now - 3600000);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await flush();
+  assert.equal(fetch.mock.callCount(), 6);
+  button.click();
+  await flush();
+  assert.equal(fetch.mock.callCount(), 8);
+});
+
+test("满级经验缺失时避免将损坏数字显示在账号卡", async () => {
+  const { progress } = await import("../plugins/bilicat-fun/src/account.js");
+  for (const exp of [undefined, -1, "100", NaN]) {
+    assert.throws(() => progress({ current_level: 6, current_exp: exp }));
+  }
 });

@@ -1,4 +1,4 @@
-import { save, words, videoKey } from "./rules.js";
+import { save, words, videoKey, videoRules, ruleList } from "./rules.js";
 import { mountPlayer } from "./player.js";
 
 const options = {
@@ -64,10 +64,11 @@ export function editor(ctx, player) {
     node.append(head, field, tags, message, hint);
   }
   let id = "", local = player, busy = false;
-  const list = () => local ? config.get("videoWords")[id] || [] : config.get("globalWords");
+  const exports = new Map();
+  const list = () => local && !id ? [] : ruleList(config, local ? id : "");
   const report = text => { message.textContent = text; };
   async function run(fn) {
-    if (busy) return;
+    if (busy || ctx.signal.aborted) return;
     busy = true;
     report("");
     try { await fn(); } catch (error) { report(error.message); }
@@ -102,10 +103,10 @@ export function editor(ctx, player) {
   field.append(input, submit);
   for (const type of ["click","keydown","keyup","keypress","pointerdown"]) node.addEventListener(type, e => e.stopPropagation());
   input.onkeydown = e => {
-    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); run(add); }
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); run(add); }
   };
   function render() {
-    const videos = Object.keys(config.get("videoWords"));
+    const videos = player ? [] : Object.keys(videoRules(config)).filter(id => /^(?:BV[a-zA-Z0-9]{1,20}|av[1-9]\d*)$/.test(id));
     if (!player && local && !videos.includes(id)) local = false;
     head.replaceChildren();
     if (player) {
@@ -149,10 +150,14 @@ export function editor(ctx, player) {
       }, report);
     }), button("导出", () => {
       const link = element("a");
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(list(), null, 2)], { type: "application/json" }));
+      const url = URL.createObjectURL(new Blob([JSON.stringify(list(), null, 2)], { type: "application/json" }));
+      link.href = url;
       link.download = "BiliCat-" + (local ? id : "global") + ".json";
+      exports.set(url, setTimeout(() => {
+        exports.delete(url);
+        URL.revokeObjectURL(url);
+      }, 30000));
       link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }));
     if (player) switches.replaceChildren(...Object.entries(options).map(([key, [label]]) => {
       const enabled = config.get(key);
@@ -160,7 +165,14 @@ export function editor(ctx, player) {
     }));
   }
   ctx.onDispose(config.onChange(render));
-  ctx.onDispose(() => node.remove());
+  ctx.onDispose(() => {
+    for (const [url, timer] of exports) {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+    }
+    exports.clear();
+    node.remove();
+  });
   render();
   return {
     node, get id() { return id; },
@@ -173,13 +185,18 @@ export function editor(ctx, player) {
   };
 }
 
-export function onReady(ctx) {
+function start(ctx) {
   const style = element("style", css);
   document.head.append(style);
   ctx.onDispose(() => style.remove());
   if (location.pathname.endsWith("/player.html") || location.pathname.endsWith("/index.html")) {
     mountPlayer(ctx, editor(ctx, true));
   }
+}
+
+export function onReady(ctx) {
+  if (ctx.whileActive) ctx.whileActive(start);
+  else start(ctx);
 }
 
 export function onSettingsPageLoaded(view, ctx) {

@@ -10,22 +10,25 @@ const { isTrustedAppUrl, isClientIndex, isBilibiliWebUrl } = require("./security
 
 const listeners = new Map();
 
-function broadcastPluginEvent(pluginId, channel, ...args) {
+// 主窗口和独立播放器收到客户端事件，普通网页及内嵌帧只收到允许注入网页的插件事件。
+function broadcast(channel, clientArgs, webArgs, indexOnly = false) {
   if (!electron.app.isReady()) return;
-  if (pluginId && BiliLoader.pluginErrors[pluginId]) return;
-  const sendToWeb = pluginId && BiliLoader.canInjectWebScripts(pluginId);
   for (const wc of electron.webContents.getAllWebContents()) {
-    if (wc.isDestroyed()) continue;
     try {
+      if (wc.isDestroyed()) continue;
       const main = wc.mainFrame;
       const url = main?.url || wc.getURL();
-      if ((pluginId ? isTrustedAppUrl(url) : isClientIndex(url)) || (sendToWeb && isBilibiliWebUrl(url))) {
-        wc.send(channel, pluginId, ...args);
+      if (indexOnly ? isClientIndex(url) : isTrustedAppUrl(url)) {
+        wc.send(channel, ...clientArgs);
+      } else if (webArgs && isBilibiliWebUrl(url)) {
+        wc.send(channel, ...webArgs);
       }
-      if (!sendToWeb) continue;
+      if (!webArgs) continue;
       for (const frame of main?.framesInSubtree || []) {
-        if (frame !== main && isBilibiliWebUrl(frame.url)) {
-          frame.send(channel, pluginId, ...args);
+        try {
+          if (frame !== main && isBilibiliWebUrl(frame.url)) frame.send(channel, ...webArgs);
+        } catch (error) {
+          log.warn("[BiliLoader] 发送子帧事件失败", error);
         }
       }
     } catch (error) {
@@ -35,13 +38,25 @@ function broadcastPluginEvent(pluginId, channel, ...args) {
   }
 }
 
+function broadcastPluginEvent(pluginId, channel, ...args) {
+  if (pluginId && BiliLoader.pluginErrors[pluginId]) return;
+  const payload = [pluginId, ...args];
+  broadcast(channel, payload, pluginId && BiliLoader.canInjectWebScripts(pluginId) && payload, !pluginId);
+}
+
+function broadcastStopped(ids) {
+  // 失败插件已不允许注入，但旧的网页脚本仍需收到清理通知。
+  const web = ids.filter(BiliLoader.hasWebScripts);
+  broadcast("BiliLoader.pluginsStopped", [ids], web.length && [web]);
+}
+
 function onConfigChange(pluginId, listener) {
   if (!listeners.has(pluginId)) listeners.set(pluginId, new Set());
   const group = listeners.get(pluginId);
   group.add(listener);
   return () => {
     group.delete(listener);
-    if (!group.size) listeners.delete(pluginId);
+    if (!group.size && listeners.get(pluginId) === group) listeners.delete(pluginId);
   };
 }
 
@@ -126,6 +141,8 @@ function readConfig(pluginId = "", strict = false) {
 
 // 在主进程一次同步完成读取、合并与替换，避免窗口用旧快照覆盖其他字段。
 function patchConfig(pluginId, changes) {
+  // 主进程插件也按磁盘 JSON 的实际表示合并，避免通知中带入未落盘的值。
+  changes = JSON.parse(JSON.stringify(changes));
   if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
     throw new Error("无效的配置变更");
   }
@@ -137,11 +154,13 @@ function patchConfig(pluginId, changes) {
   const changedKeys = Object.keys(changes).filter(key =>
     JSON.stringify(previous[key]) !== JSON.stringify(saved[key]));
   const temp = file + "." + randomUUID() + ".tmp";
+  let created = false;
   try {
     fs.writeFileSync(temp, JSON.stringify(config, null, 4), { flag: "wx" });
+    created = true;
     fs.renameSync(temp, file);
   } catch (error) {
-    if (error.code !== "EEXIST") fs.rmSync(temp, { force: true });
+    if (created || error.code !== "EEXIST") fs.rmSync(temp, { force: true });
     throw error;
   }
   if (!changedKeys.length) return saved;
@@ -156,4 +175,4 @@ function patchConfig(pluginId, changes) {
   return saved;
 }
 
-module.exports = { onConfigChange, ensureDirectories, readConfig, patchConfig, broadcastPluginEvent };
+module.exports = { onConfigChange, ensureDirectories, readConfig, patchConfig, broadcastPluginEvent, broadcastStopped };

@@ -5,6 +5,7 @@
   "filter-player-ad": true,
   "stop-auto-next": false,
   "bv2av": false,
+  "video-cover": true,
   "stealth-live": false,
   "live-player-danmaku-input": true,
   "hide-live-gift-bar": true,

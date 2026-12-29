@@ -1,8 +1,8 @@
 const BiliLoader = require("../init/runtime.js");
-const { readConfig, patchConfig, onConfigChange } = require("../init/config.js");
-const { app, ipcMain, webContents } = require("electron");
+const { readConfig, patchConfig, onConfigChange, broadcastStopped } = require("../init/config.js");
+const { app, ipcMain } = require("electron");
 const log = require("../init/clientLog.js");
-const { assertTrustedMainFrame, isTrustedAppUrl } = require("../init/security.js");
+const { assertTrustedMainFrame } = require("../init/security.js");
 const webRequest = require("../hooks/webRequest.js");
 
 function createContext(pluginId) {
@@ -20,7 +20,7 @@ function createContext(pluginId) {
     config: {
       get(key) {
         assertActive();
-        return readConfig(pluginId, true)[key];
+        return readConfig(pluginId)[key];
       },
       set: (key, value) => ctx.config.patch({ [key]: value }),
       async patch(changes) {
@@ -159,16 +159,7 @@ exports.PluginMainLoader = class {
     for (const candidate of stopped) {
       if (this.contexts.has(candidate)) this._deactivate(candidate);
     }
-    if (!app.isReady()) return;
-    for (const wc of webContents.getAllWebContents()) {
-      try {
-        if (!wc.isDestroyed() && isTrustedAppUrl(wc.mainFrame.url)) {
-          wc.send("BiliLoader.pluginsStopped", stopped);
-        }
-      } catch (error) {
-        log.warn("[BiliLoader] 通知窗口停止插件失败", error);
-      }
-    }
+    broadcastStopped(stopped);
   }
 
   _report(id, hook, error) {

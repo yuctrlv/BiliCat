@@ -1,4 +1,4 @@
-export const scopes = { off: "关闭壁纸", home: "仅首页背景", settings: "仅设置与插件中心", global: "整个客户端背景" };
+export const scopes = { off: "关闭壁纸", home: "仅首页背景", settings: "仅设置与插件中心", global: "全局（所有页面）" };
 export const presets = { none: "无预设", "starry-cat": "星空猫夜", "sakura-cat": "樱粉云雾", "aurora-cat": "极光猫影", custom: "本地自定义图片" };
 export const opacity = { 45: "45% 通透", 60: "60% 均衡", 72: "72% 柔和护眼", 76: "76% 星夜柔光", 85: "85% 轻纹理" };
 export const blurs = { none: 0, soft: 4, glass: 12, dream: 20 };
@@ -57,15 +57,13 @@ const texture = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" view
 
 // 背景独立于内容，模糊只作用在底图。使用客户端色板，切换主题时遮罩和标题底色同步变化。
 const styles = `
-  body { isolation: isolate; }
+  body { isolation: isolate; --bc-glass: rgba(255,255,255,.74); }
+  .bili_dark body, body.bili_dark { --bc-glass: rgba(23,24,26,.74); }
   .bc-wallpaper { position: fixed; inset: 0; overflow: hidden; z-index: -1; pointer-events: none; background: var(--bg1); }
   .bc-wallpaper::before, .bc-wallpaper::after { content: ""; position: absolute; inset: 0; }
   .bc-wallpaper::before { inset: -60px; background: var(--bc-art) center / cover no-repeat; filter: blur(var(--bc-blur)); opacity: var(--bc-strength); }
   .bili_dark .bc-wallpaper[data-pattern]::before { background-image: var(--bc-night); }
   .bc-wallpaper[data-pattern] { background-image: radial-gradient(1px 1px at 17px 29px,var(--text3),transparent),radial-gradient(1px 1px at 51px 10px,var(--line_regular),transparent); background-size: 161px 149px,107px 83px; }
-  .bc-wallpaper[data-pattern="starry-cat"]::before {
-    opacity: calc(var(--bc-strength) * .42);
-  }
   .bc-wallpaper[data-pattern]::after { background: var(--text1);
     -webkit-mask: url("data:image/svg+xml,${texture}") right bottom / min(58vw,740px) auto no-repeat;
     opacity: calc(var(--bc-strength) * .52); }
@@ -74,7 +72,7 @@ const styles = `
   #app, #app :is(.app_layout,.app_main,.app_content,.app_home,.home_recommends),
   #app :has(.app_home,.app_header--wrapper,.app_sidebar--pages-wrap):not(:is(.app_header,.app_sidebar)) { background-color: transparent !important; }
   #app .home_recommends .bili-video-card__info {
-    background-color: color-mix(in srgb, var(--bg1) 58%, transparent);
+    background-color: var(--bc-glass);
     border-radius: 8px;
   }
   #app .home_recommends :is(.bili-video-card__info,.bili-video-card__info--tit) {
@@ -82,9 +80,12 @@ const styles = `
   }
 `;
 const globalStyles = `
-  #app :is(.app_header,.app_sidebar,.app_dynamic,.app_mine,.app_search,.app_selected),
-  #app :is(.app_main,.app_content) > :is(main, [class^="app_"]):not(.app_home,.app_settings) {
-    background-color: color-mix(in srgb, var(--bg1) 38%, transparent) !important;
+  #app :is(.app_layout--content,.app_container,.i_page_wrapper,.i_page_content,.feed_fragment,.dyn_all_scroll) {
+    background-color: transparent !important;
+  }
+  #app :is(.app_header,.app_sidebar,.dynamic_card,.settings_catalog) {
+    background-color: var(--bc-glass) !important;
+    backdrop-filter: blur(12px);
   }
 `;
 

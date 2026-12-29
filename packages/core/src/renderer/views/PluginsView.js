@@ -188,11 +188,6 @@ function renderChevron(expanded) {
 
 export function mountPluginsView(container, { config, management, signal, settingsFor }) {
   const { h, render, reactive } = Vue;
-  const observer = new ResizeObserver(() => {
-    container.classList.toggle("bc-wide", container.clientWidth >= 800);
-  });
-  observer.observe(container);
-  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   const VButton = app.__vue_app__.component("VButton");
   const VInput = app.__vue_app__.component("VInput");
 

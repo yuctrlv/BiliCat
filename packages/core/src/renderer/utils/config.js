@@ -39,7 +39,8 @@ export class ConfigManager {
   async patch(changes) {
     if (!this.loaded) throw new Error("配置尚未加载");
     const revision = this._revision;
-    const saved = await this.store.patch(changes);
+    // 在跨上下文之前按配置文件的 JSON 格式取快照，去掉 Vue 的嵌套代理。
+    const saved = await this.store.patch(JSON.parse(JSON.stringify(changes)));
     // 广播可能比 invoke 的响应更早到达。
     if (revision === this._revision) this.applyRemoteConfig(saved);
   }

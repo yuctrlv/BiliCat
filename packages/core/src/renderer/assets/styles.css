@@ -866,8 +866,13 @@
     gap: 14px;
     margin-top: 16px;
 }
-.bc-wide .bl-plugin-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-bl-tab="Plugins"] { container: bc-plugins / inline-size; }
+@container bc-plugins (min-width: 760px) {
+    .bl-plugin-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .bl-plugin-card { display: flex; flex-direction: column; padding: calc(var(--bc-row-pad, 12px) + 4px); gap: 8px; }
+/* 磨砂卡片会形成独立层叠上下文，展开菜单时让整张卡片高于相邻卡片。 */
+:is(.bl-plugin-card,.bc-card):has(.bc-options) { position: relative; z-index: 1; }
 .bl-plugin-card:hover { border-color: var(--bc-accent); }
 .bc-avatar {
     display: grid;
@@ -896,6 +901,9 @@
 .bl-plugin-card footer .bl-plugin-tag { max-width: 32%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bc-scope.bc-dialog { border-radius: 16px !important; background: var(--bc-float); }
 .bc-icon-editor { display: grid; gap: 12px; padding: 12px 4px; color: var(--bc-text); }
+.bc-key-editor { display: flex; flex-direction: column; max-height: calc(100vh - 140px); }
+.bc-key-editor > .bc-key-status { flex: none; margin: 0 0 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.bc-key-editor > .bc-row { flex: none; }
 .bc-key-editor h4 { margin: 14px 0 4px; font-size: 14px; color: var(--bc-accent); }
 .bc-key-editor > .bc-row { margin-top: 14px; }
 .bc-key-row {
@@ -970,10 +978,10 @@
 
 body:has(> .bc-wallpaper) .app_settings :is(.settings_content--item,.bc-card,.bl-plugin-card,.bc-hero,.bc-catalog),
 body:has(> .bc-wallpaper) :is(.bc-scope.bc-dialog,.bc-options,.bc-layout-menu) {
-    background-color: color-mix(in srgb, var(--bg1) 84%, transparent) !important;
+    background-color: var(--bc-glass) !important;
     backdrop-filter: blur(16px) saturate(125%);
     border-radius: var(--bc-card-radius, 12px);
 }
 body:has(> .bc-wallpaper) :is(.bc-scope.bc-dialog,.bc-options,.bc-layout-menu) {
-    background-color: color-mix(in srgb, var(--bg1_float,var(--bg1)) 94%, transparent) !important;
+    background-color: var(--bg1_float,var(--bg1)) !important;
 }

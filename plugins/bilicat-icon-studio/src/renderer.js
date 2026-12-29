@@ -115,9 +115,8 @@ export function onSettingsPageLoaded(view, ctx) {
   });
   const row = children => Vue.h("div", { class: "bc-actions" }, children);
   view.createSettingsItem({
-    id: "bilicat-icon-studio", name: "图标与外观工坊",
+    id: "bilicat-icon-studio", name: "界面美化",
     children: [
-      Vue.h("strong", null, "界面与原生设置美化"),
       view.bind(config, "beautify-native-settings", Checkbox, { label: "统一美化 B 站原生设置页" }),
       dropdown("ui-radius", "卡片圆角", radii),
       dropdown("ui-density", "界面间距", densities),
@@ -140,13 +139,21 @@ export function onSettingsPageLoaded(view, ctx) {
           },
         }),
       ])),
-      Vue.h("strong", null, "顶栏与主页"),
+    ],
+  });
+  view.createSettingsItem({
+    id: "bc-home-header", name: "主页与顶栏",
+    children: [
       view.bind(config, "replace-header-logo", Checkbox, { label: "左上角 Logo 替换为 BiliCat 猫猫" }),
       view.bind(config, "cat-decorations", Checkbox, { label: "猫猫氛围装饰", description: "首页搜索框小猫、猫耳轻摇和 Logo 点击气泡" }),
       dropdown("header-search-style", "顶栏搜索栏布局", searchStyles),
       dropdown("home-layout", "主页视频排列方式", homeLayouts),
       fontControls(ctx, button, report),
-      Vue.h("strong", null, "侧边栏与品牌"),
+    ],
+  });
+  view.createSettingsItem({
+    id: "bc-branding", name: "图标与品牌",
+    children: [
       dropdown("sidebar-icon-pack", "侧边栏图标风格包", packs),
       dropdown("brand-logo-preset", "BiliCat 品牌 Logo 样式", brands),
       Vue.h("div", { class: "bc-icon-editor" }, [
@@ -173,16 +180,7 @@ export function onSettingsPageLoaded(view, ctx) {
     ],
   });
   view.createSettingsItem({
-    id: "bc-splash", name: "启动画面背景（开屏图）",
-    children: [
-      dropdown("splash-mode", "启动画面", { default: "默认 · 星空猫夜", custom: "本地图片", native: "关闭 · 恢复原生" }),
-      row([button("上传开屏图", () => IconTools.chooseFile(".png,.jpg,.jpeg,.webp",
-        file => uploadWallpaper(file, ctx, true), report), true)]),
-      Vue.h("p", { class: "bc-muted" }, "下次启动生效。未上传图片时使用默认插画，开屏图与壁纸独立保存。"),
-    ],
-  });
-  view.createSettingsItem({
-    id: "bc-wallpaper", name: "背景壁纸",
+    id: "bc-wallpaper", name: "壁纸与开屏",
     children: [
       dropdown("bg-scope", "显示范围", scopes),
       dropdown("bg-preset", "壁纸预设", presets),
@@ -196,6 +194,10 @@ export function onSettingsPageLoaded(view, ctx) {
         ]),
         Vue.h("p", { class: "bc-muted" }, "图片仅保存在本机，最大 32 MB。关闭后保留图片，清除将删除本地副本。"),
       ]),
+      dropdown("splash-mode", "启动画面", { default: "默认 · 星空猫夜", custom: "本地图片", native: "关闭 · 恢复原生" }),
+      row([button("上传开屏图", () => IconTools.chooseFile(".png,.jpg,.jpeg,.webp",
+        file => uploadWallpaper(file, ctx, true), report), true)]),
+      Vue.h("p", { class: "bc-muted" }, "下次启动生效。未上传图片时使用默认插画，开屏图与壁纸独立保存。"),
     ],
   });
   view.createSettingsItem({

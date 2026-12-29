@@ -86,7 +86,8 @@ if (process.platform === "win32") test("Windows 向导可取消，仅关闭目�
   fs.copyFileSync(process.execPath, path.join(dir, "哔哩哔哩.exe"));
   const shell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
   const command = `
-    $process = [PSCustomObject]@{ Path = (Join-Path $env:BC_TEST_CLIENT '哔哩哔哩.exe'); HasExited = $false }
+    # 临时目录可能使用 RUNNER~1 等短路径，模拟进程应像向导一样使用完整路径。
+    $process = [PSCustomObject]@{ Path = (Get-Item -LiteralPath (Join-Path $env:BC_TEST_CLIENT '哔哩哔哩.exe')).FullName; HasExited = $false }
     $process | Add-Member ScriptMethod WaitForExit { return $this.HasExited }
     function Get-Process { $process; [PSCustomObject]@{ Path = 'other.exe'; HasExited = $false } }
     function Stop-Process {
@@ -111,7 +112,7 @@ if (process.platform === "win32") test("Windows 向导可取消，仅关闭目�
   function run(confirm, start, uninstall) {
     return execFileSync(shell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness], {
       windowsHide: true, encoding: "utf8",
-      env: { ...process.env, BILILOADER_PROFILE: path.join(dir, "profile"), BC_TEST_CLIENT: dir,
+      env: { ...process.env, BILILOADER_PROFILE: path.join(dir, "profile"), BC_TEST_CLIENT: dir + path.sep + "resources/..",
         BC_SCRIPT: path.resolve(__dirname, "../scripts/setup.ps1"), BC_CONFIRM: confirm, BC_START: start, BC_UNINSTALL: uninstall },
     });
   }

@@ -156,6 +156,11 @@ test("管理弹窗录制时 Esc 取消、冲突不保存，改键后能还原", 
   assert.equal(changes[0].danmaku.customKey, "Shift+D");
   await click(row(), "还原");
   assert.deepEqual(changes[1], {});
+  const toggle = () => find(row(), child => child?.props?.role === "switch").props.onClick();
+  await toggle();
+  assert.equal(changes[2].danmaku.disabled, true);
+  await toggle();
+  assert.deepEqual(changes[3], {});
 });
 
 test("播放窗口禁用窗口与直播七键，保留带修饰键的组合", async t => {

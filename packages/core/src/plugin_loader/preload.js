@@ -6,7 +6,8 @@ const FIRST_PLUGIN_WORLD = 1000;
 function preloadContext(plugin, bindings, signal) {
   const { id, manifest } = plugin;
   async function patch(changes) {
-    await bindings.config.patch(changes);
+    // 在跨上下文之前按配置文件的 JSON 格式取快照，去掉 Vue 的嵌套代理。
+    await bindings.config.patch(JSON.parse(JSON.stringify(changes)));
   }
   return {
     pluginId: id,

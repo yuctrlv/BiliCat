@@ -7,6 +7,24 @@ const {
   fixture, clientFrame, mockMain, startPreloads,
 } = require("./helpers.cjs");
 
+test("配置写入跨 IPC 时剥离嵌套响应式代理，循环引用不触发写入", async () => {
+  const { ConfigManager } = await import("../packages/core/src/renderer/utils/config.js");
+  let saved = {};
+  const manager = new ConfigManager({
+    read: () => saved, onChange: () => () => {},
+    patch: data => (saved = { ...saved, ...structuredClone(data) }),
+  });
+  await manager.load();
+  const rule = new Proxy({ disabled: true, callback() {} }, {});
+  await manager.set("rules", { first: rule });
+  await manager.patch(new Proxy({ list: [rule] }, {}));
+  rule.disabled = false;
+  const cycle = {};
+  cycle.self = cycle;
+  await assert.rejects(manager.set("bad", cycle));
+  assert.deepEqual(saved, { rules: { first: { disabled: true } }, list: [{ disabled: true }] });
+});
+
 test("全局配置缺失按默认值启动，损坏时暂停插件和调试并保留原文件", async () => {
   const file = BiliLoader.path.config;
   const { management } = clientFrame("index.html").runtime;
@@ -110,6 +128,7 @@ test("Main 和 Preload 只通知变更字段，写入失败均拒绝且保留原
   fs.writeFileSync(path.join(dir, "preload.js"), `
     ctx.config.onChange((key, value) => ctx.ipc.invoke("changed", key, value));
     globalThis.save = () => ctx.config.set("a", 2);
+    globalThis.saveRules = () => ctx.config.set("rules", [new Proxy({ disabled: true }, {})]);
   `);
   const events = [];
   global.recordPluginEvent = (...args) => events.push(args);
@@ -141,4 +160,8 @@ test("Main 和 Preload 只通知变更字段，写入失败均拒绝且保留原
   lock.mock.restore();
   await preload.save();
   assert.equal(readConfig(id).a, 2);
+  const invoke = ipc.invoke.bind(ipc);
+  t.mock.method(ipc, "invoke", (channel, ...args) => invoke(channel, ...structuredClone(args)));
+  await preload.saveRules();
+  assert.deepEqual(readConfig(id).rules, [{ disabled: true }]);
 });

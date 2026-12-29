@@ -59,6 +59,7 @@ export function onSettingsPageLoaded(view, ctx) {
       const [id] = item;
       if (change) next[id] = { disabled: false, customKey: "", ...next[id], ...change };
       else delete next[id];
+      if (next[id] && !next[id].disabled && !next[id].customKey) delete next[id];
       if (!next[id]?.disabled) {
         const key = binding(item, next);
         if (blockedKeys.value.includes(key)) {
@@ -162,8 +163,8 @@ export function onSettingsPageLoaded(view, ctx) {
   const dialog = new ContentDialog({
     title: "管理快捷键", width: 640,
     content: () => h("div", { class: "bc-key-editor", onVnodeBeforeUnmount: cancel }, [
-      h("p", { class: "bc-muted", role: "status" }, notice.value || "按 Esc 取消录制。改键后自动启用该项，输入文字时放行。投币预设 Shift+W，需客户端支持。"),
-      h("div", { class: "scrollbar_sm", style: { maxHeight: "54vh", overflowY: "auto" } },
+      h("p", { class: "bc-muted bc-key-status", role: "status" }, notice.value || "按 Esc 取消录制。改键后自动启用该项，输入文字时放行。投币预设 Shift+W，需客户端支持。"),
+      h("div", { class: "scrollbar_sm", style: { maxHeight: "54vh", minHeight: 0, overflowY: "auto" } },
         [
           h("section", null, [
             h("h4", null, "自定义屏蔽按键"),

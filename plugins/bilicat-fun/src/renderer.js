@@ -3,6 +3,8 @@ import { mountCompanion, summary } from "./companion.js";
 import { mountNavigation, settingsReady } from "./navigation.js";
 import { mountBadges, mountRegistration, snapshotURL } from "./badges.js";
 
+const SHOW_RECOGNITION_SERVER_UI = false;
+
 function mountPaws(ctx) {
   const active = new Set();
   function clear() {
@@ -101,13 +103,15 @@ export function onSettingsPageLoaded(view, { config, ipc, onDispose }) {
       option("stretch", "连续使用一小时提醒喝水、伸懒腰"),
       option("milestones", "陪伴里程碑气泡"),
       view.bind(config, "paws", Checkbox, { label: "点赞 / 三连猫爪特效", description: "遵循系统减少动态效果偏好" }),
-      view.bind(config, "badges", Checkbox, { label: "评论区猫猫认亲", description: "称号来自本机或公开名单，不代表身份认证。" }),
-      view.bind(config, "self", Checkbox, { label: "给自己显示小猫徽章" }),
-      field("friends", "好友 / 测试 UID", "多个 UID 用逗号分隔"),
-      field("service", "认亲服务地址", "https://….workers.dev"),
-      option("register", "参与自动认亲", "向所填服务公开当前 UID 与称号，不传 Cookie。关闭后停止上报，不会撤回已有记录。"),
-      field("snapshot", "认亲快照 JSON URL", "https://…/uids.json.gz"),
-      Vue.h("p", { class: "bc-muted" }, '两个地址留空时认亲完全离线。开启评论认亲后优先读取自定义快照，否则读取服务快照。支持 UID 数组、称号映射和 gzip。服务器可见网络 IP。'),
+      ...(SHOW_RECOGNITION_SERVER_UI ? [
+        view.bind(config, "badges", Checkbox, { label: "评论区猫猫认亲", description: "称号来自本机或公开名单，不代表身份认证。" }),
+        view.bind(config, "self", Checkbox, { label: "给自己显示小猫徽章" }),
+        field("friends", "好友 / 测试 UID", "多个 UID 用逗号分隔"),
+        field("service", "认亲服务地址", "https://….workers.dev"),
+        option("register", "参与自动认亲", "向所填服务公开当前 UID 与称号，不传 Cookie。关闭后停止上报，不会撤回已有记录。"),
+        field("snapshot", "认亲快照 JSON URL", "https://…/uids.json.gz"),
+        Vue.h("p", { class: "bc-muted" }, '两个地址留空时认亲完全离线。开启评论认亲后优先读取自定义快照，否则读取服务快照。支持 UID 数组、称号映射和 gzip。服务器可见网络 IP。'),
+      ] : []),
     ],
   });
   settingsReady(view, onDispose);

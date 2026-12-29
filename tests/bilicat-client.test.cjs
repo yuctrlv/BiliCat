@@ -218,6 +218,8 @@ test("认亲默认无请求，离线匹配本人和好友，UID 复用及关闭�
   const marks = root => root.querySelectorAll('[title="BiliCat 哔哩猫用户"]').length;
   assert.equal(marks(user) + marks(document), 0);
   await ctx.config.set("badges", true);
+  assert.equal(marks(user), 0);
+  await ctx.config.set("self", true);
   assert.equal(marks(user), 1);
   assert.equal(marks(document), 1);
   await ctx.config.set("self", false);
@@ -335,7 +337,7 @@ test("满级账号在任务接口失败时保留满级标记，游客不请求",
 
 test("评论称号紧跟 LV，公开快照只接受短文本，切换本人优先本地成长", async t => {
   const userInfo = { mid: 18, isLogin: true };
-  const ctx = await client(t, "<bili-comments></bili-comments>", { ...funDefaults(), badges: true, snapshot: "https://example.org/u", clock: { total: 36000000 } }, { UserInfoStore: { userInfo } });
+  const ctx = await client(t, "<bili-comments></bili-comments>", { ...funDefaults(), badges: true, self: true, snapshot: "https://example.org/u", clock: { total: 36000000 } }, { UserInfoStore: { userInfo } });
   const root = comment(document.querySelector("bili-comments"), "23");
   const level = document.createElement("div");
   level.id = "user-level";
@@ -587,7 +589,7 @@ test("字体入口定位常规卡片下拉框并聚焦，设置页卸载移除",
 test("趣味与外观设置的原生按钮和输入均有圆角底色，文件选择器不占据页面", async t => {
   const ctx = await client(t, "", { ...funDefaults(), ...require("../plugins/bilicat-icon-studio/defaults.json") });
   const items = [];
-  const view = { bind() {}, createSettingsItem(item) { items.push(...item.children); } };
+  const view = { bind(_, key) { return key; }, createSettingsItem(item) { items.push(...item.children); } };
   for (const name of ["bilicat-fun","bilicat-icon-studio"]) {
     (await import("../plugins/" + name + "/src/renderer.js")).onSettingsPageLoaded(view, ctx);
   }
@@ -601,6 +603,8 @@ test("趣味与外观设置的原生按钮和输入均有圆角底色，文件�
     else el.textContent = vnode.children || "";
     parent.append(el);
   }
+  assert.ok(items.includes("paws"));
+  for (const key of ["badges", "self", "register"]) assert.ok(!items.includes(key), key);
   items.forEach(item => render(item, document.body));
   for (const label of ["清零时长","选择字体文件","上传壁纸","应用系统字体","恢复默认字体"]) assert.ok(document.body.textContent.includes(label));
   assert.equal(document.querySelector('input[type="file"]'), null);

@@ -104,11 +104,6 @@ test("更多菜单在外部点击、Esc 和组件卸载后释放文档监听", t
 test("插件统计点击后只展示对应插件，停用插件仍保留可读错误和恢复内置入口", async t => {
   const { mountPluginsView } = await import("../packages/core/src/renderer/views/PluginsView.js");
   const scope = new AbortController();
-  const disconnect = t.mock.fn();
-  global.ResizeObserver = class {
-    disconnect = disconnect;
-    observe() {}
-  };
   global.app = { __vue_app__: { component: name => name } };
   let draw;
   Vue.render = vnode => { draw = vnode.type.setup(); };
@@ -142,7 +137,6 @@ test("插件统计点击后只展示对应插件，停用插件仍保留可读�
   assert.ok(options.some(item => item.children === "恢复内置" && item.props.class.includes("is-error")));
   render().props.onVnodeBeforeUnmount();
   scope.abort();
-  assert.equal(disconnect.mock.callCount(), 1);
 });
 
 
@@ -519,6 +513,14 @@ test("快捷入口随扩展加载合并到隐藏按钮下方，退出后回退�
   change("sidebar-shortcut", true);
   ctx.config.set = t.mock.fn(change);
   studio.onSettingsPageLoaded(view.forPlugin(icons.signal, "bilicat-icon-studio"), ctx);
+  const sections = view.filteredItems();
+  assert.deepEqual(sections.map(item => item.name), ["界面美化", "主页与顶栏", "图标与品牌", "壁纸与开屏", "侧边栏"]);
+  for (const [query, name] of [["home-layout", "主页与顶栏"], ["brand-logo-preset", "图标与品牌"],
+    ["bg-scope", "壁纸与开屏"], ["splash-mode", "壁纸与开屏"]]) {
+    view._catalogState.query = query;
+    assert.deepEqual(view.filteredItems().map(item => item.name), [name]);
+  }
+  view._catalogState.query = "";
   function sidebar() {
     const groups = view.filteredItems().filter(item => item.name === "侧边栏");
     assert.equal(groups.length, 1);
@@ -780,7 +782,6 @@ test("老板键卡片延迟挂载和重建时只有一个入口，点击清空�
   scope.abort();
   dispose();
   assert.equal(card.children.length, 0);
-  assert.equal(disconnect.mock.callCount(), 1);
 });
 
 test("搜索猫跟随首页和布局，气泡超时、关闭装饰和停用均回收", async t => {
@@ -859,7 +860,12 @@ test("壁纸按首页路由和全局范围挂载，切换预设与遮罩模糊�
   studio.onPageLoaded(location.hash);
   assert.equal(document.body.children.length, 0);
   change("bg-scope", "global");
-  assert.equal(document.body.children.length, 1);
+  for (const route of ["home/recommends", "selected", "dynamic", "mine/history", "settings"]) {
+    location.hash = "#/page/" + route;
+    studio.onPageLoaded(location.hash);
+    assert.equal(document.body.children.length, 1);
+    assert.equal(document.body.children[0].attrs["data-pattern"], "aurora-cat");
+  }
   change("bg-scope", "off");
   assert.equal(document.head.children.length, count);
   assert.equal(document.body.children.length, 0);

@@ -4,11 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { gzipSync } = require("node:zlib");
 const { parseHTML } = require("linkedom");
-const { BiliLoader, loadPluginsIfEnabled, fixture } = require("./helpers.cjs");
+const { BiliLoader, loadPluginsIfEnabled, fixture, manager, startPreloads } = require("./helpers.cjs");
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-async function client(t, body, settings = {}, stores = {}) {
-  const dom = parseHTML(`<html><head></head><body>${body}</body></html>`);
+async function client(t, body, settings = {}, stores = {}, frame) {
+  const dom = frame?.document.defaultView ?? parseHTML(`<html><head></head><body>${body}</body></html>`);
+  if (frame) dom.document.body.innerHTML = body;
   const controller = new AbortController();
   const listeners = new Set();
   const disposers = [];
@@ -168,6 +169,156 @@ test("推荐页侧栏选择七种布局并同步设置，设置页隐藏搜索�
   ctx.dispose();
   assert.ok(!menu.isConnected);
   assert.ok(!cycle.isConnected);
+});
+
+async function pageActionsFixture(t, frame) {
+  const resizeEvent = new Event("resize");
+  const buttons = `<div class="fixed_buttons"><div class="fixed_buttons--wrapper">
+    <div class="fixed_buttons--wrapper-btns" style="opacity:.9">
+      <div class="fixed-button-tip--trigger"><button title="听视频" class="vui_button fixed-player-btn"><span data-tp="fixedBtn"></span></button></div><div class="fixed-button-tip--trigger">
+        <button class="vui_button p_relative"><svg class="pe_none"></svg>
+          <span class="gamepad-cursor" data-tp="fixedBtn"></span>
+        </button></div>
+    </div></div></div>`;
+  const ctx = await client(t, `<div class="app_layout">
+    <aside class="app_sidebar">
+      <ul class="app_sidebar--pages-wrap">${'<li class="pages-item"></li>'.repeat(4)}</ul>
+      <ul class="app_sidebar--settings"><li class="settings-item"></li></ul>
+    </aside>
+    <div class="app_layout--content"><div class="app_container">
+      <div class="home_recommends"></div>${buttons}
+      <div class="app_player">${buttons}</div><div class="live-room">${buttons}</div>
+    </div></div></div>`, { ...require("../plugins/bilicat-icon-studio/defaults.json"), "bg-scope": "off" }, {}, frame);
+  location.pathname = "/index.html";
+  location.hash = "#/page/home/recommends";
+  global.window = Object.assign(frame?.window ?? new EventTarget(), window);
+  const side = document.querySelector(".app_sidebar");
+  const rect = (top, height) => () => ({ left: 0, right: 66, width: 66, top, height, bottom: top + height });
+  const rows = side.querySelectorAll(".pages-item");
+  rows.forEach((row, i) => { row.getBoundingClientRect = rect(14 + i * 68, 42); });
+  const avatar = side.querySelector(".settings-item");
+  function resize(bottom) {
+    side.getBoundingClientRect = rect(0, bottom + 180);
+    avatar.getBoundingClientRect = rect(bottom, 42);
+    window.dispatchEvent(resizeEvent);
+  }
+  resize(620);
+  const native = document.querySelector(".fixed_buttons--wrapper-btns");
+  const original = native.outerHTML;
+  const studio = await import("../plugins/bilicat-icon-studio/src/renderer.js");
+  studio.onReady(ctx);
+  function navigate(path) {
+    location.hash = "#/page/" + path;
+    studio.onPageLoaded(location.hash);
+  }
+  const action = name => side.querySelector(".bc-page-" + name + ":not([hidden])");
+  return { ctx, side, native, original, navigate, action, resize };
+}
+
+test("首页只隐藏内容区悬浮按钮，侧栏点击原生刷新，关闭和停用恢复原节点", async t => {
+  const { ctx, side, native, original, action } = await pageActionsFixture(t);
+  const hidden = node => [...document.head.querySelectorAll("style")].some(style =>
+    [...style.sheet.cssRules].some(rule => rule.style?.display === "none" && node.matches(rule.selectorText)));
+  const refresh = native.querySelector(".fixed-button-tip--trigger button:not(.fixed-player-btn)");
+  refresh.onclick = t.mock.fn();
+  native.querySelector('[title="听视频"]').onclick = () => assert.fail("不应触发听视频");
+  location.reload = () => assert.fail("不应重载窗口");
+  assert.ok(hidden(native));
+  for (const other of document.querySelectorAll(".app_player .fixed_buttons--wrapper-btns, .live-room .fixed_buttons--wrapper-btns")) {
+    assert.ok(!hidden(other));
+  }
+  action("refresh").click();
+  assert.equal(refresh.onclick.mock.callCount(), 1);
+  function restored() {
+    assert.ok(!hidden(native));
+    assert.equal(native.outerHTML, original);
+    assert.ok(refresh.isConnected);
+    assert.equal(side.querySelector(".bc-page-refresh,.bc-page-top"), null);
+  }
+  await ctx.config.set("sidebar-page-actions", false);
+  restored();
+  await ctx.config.set("sidebar-page-actions", true);
+  assert.ok(hidden(native));
+  assert.equal(side.querySelectorAll(".bc-page-refresh").length, 1);
+  ctx.dispose();
+  restored();
+});
+
+test("滚动时侧栏跟随原生回顶按钮出现和收起，非推荐页跟在我的下方", async t => {
+  const { side, native, navigate, action } = await pageActionsFixture(t);
+  const picker = side.querySelector(".bc-layout-picker");
+  assert.equal(picker.style.top, "307px");
+  assert.equal(action("refresh").style.top, "375px");
+  assert.equal(action("top"), null);
+  // 客户端在滚过阈值时挂载回顶按钮，回顶后将其卸载。
+  const top = document.createElement("button");
+  top.title = "回到顶部";
+  top.onclick = t.mock.fn(() => top.remove());
+  native.prepend(top);
+  await flush();
+  assert.equal(action("top").style.top, "443px");
+  action("top").click();
+  await flush();
+  assert.equal(top.onclick.mock.callCount(), 1);
+  assert.equal(action("top"), null);
+  navigate("dynamic");
+  assert.ok(!picker.isConnected);
+  assert.equal(action("refresh").style.top, "307px");
+  native.querySelector("svg.pe_none").closest(".fixed-button-tip--trigger").remove();
+  await flush();
+  assert.equal(action("refresh"), null);
+  const replacement = document.createElement("button");
+  replacement.title = "刷新页面";
+  replacement.onclick = t.mock.fn();
+  native.append(replacement);
+  await flush();
+  action("refresh").click();
+  assert.equal(replacement.onclick.mock.callCount(), 1);
+});
+
+test("插件中心停用后新窗口保留原生悬浮组，重新启用和停止脚本即时生效", async t => {
+  const id = "bilicat-icon-studio";
+  fs.cpSync(path.resolve(__dirname, "../plugins", id), path.join(BiliLoader.path.plugins, id), { recursive: true });
+  loadPluginsIfEnabled();
+  manager.setPluginEnabled(id, false);
+  const nativeEvent = global.Event;
+  t.after(() => { global.Event = nativeEvent; });
+  const { jobs, worlds, ipc } = await startPreloads(t, { pageName: "index.html" });
+  assert.equal(await jobs.get(id), null);
+  const { native, original, action } = await pageActionsFixture(t, worlds.get(0));
+  assert.equal(action("refresh"), null);
+  assert.equal(native.outerHTML, original);
+  manager.setPluginEnabled(id, true);
+  assert.ok(action("refresh"));
+  manager.setPluginEnabled(id, false);
+  assert.equal(action("refresh"), null);
+  assert.equal(native.outerHTML, original);
+  manager.setPluginEnabled(id, true);
+  ipc.emit("BiliLoader.pluginsStopped", {}, [id]);
+  await flush();
+  assert.equal(action("refresh"), null);
+  assert.equal(native.outerHTML, original);
+});
+
+test("短窗口侧栏给底部入口留出空间，恢复高度后显示完整操作", async t => {
+  const { native, resize, action } = await pageActionsFixture(t);
+  const top = document.createElement("button");
+  top.title = "回到顶部";
+  native.append(top);
+  await flush();
+  // 「我的」下沿为 260px。压缩间距时仍须避免两个操作相互覆盖。
+  resize(400);
+  const centers = ["refresh", "top"].map(key => parseFloat(action(key).style.top));
+  assert.ok(centers[1] - centers[0] >= 34);
+  assert.ok(centers[1] + 17 <= 400);
+  resize(362);
+  assert.equal(action("top").style.top, "345px");
+  resize(270);
+  assert.equal(action("refresh"), null);
+  assert.equal(action("top"), null);
+  resize(620);
+  assert.equal(action("refresh").style.top, "375px");
+  assert.equal(action("top").style.top, "443px");
 });
 
 function comment(host, mid) {

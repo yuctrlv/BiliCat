@@ -203,6 +203,10 @@ export function onSettingsPageLoaded(view, ctx) {
         label: "新增侧边栏快捷按钮（勾选显示）",
         options: Object.entries(quickLinks).map(([value, label]) => ({ value, label })),
       }),
+      view.bind(config, "sidebar-page-actions", Checkbox, {
+        label: "将刷新和回顶部移到侧边栏",
+        description: "隐藏主窗口右下角的悬浮按钮组。支持刷新的页面显示刷新图标，向下滚动后显示回顶部。",
+      }),
       { disclosure: "高级入口选项", children: [
         view.bind(config, "sidebar-shortcut", Checkbox, { label: "显示 BiliCat 侧边栏快捷入口" }),
       ] },

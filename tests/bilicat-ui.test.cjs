@@ -167,6 +167,13 @@ test("插件图标和配色跨配置重载保留，非法来源不落盘，重�
   assert.equal(catTV().type, "svg");
 });
 
+function sharedTheme(data) {
+  // 主题包只分享外观，不覆盖接收方的本地资源与页面操作偏好。
+  const { "splash-image-path": splash, "splash-mode": mode, "bg-image-path": local, "font-file": font,
+    "font-name": name, "sidebar-page-actions": pageActions, ...shared } = data;
+  return shared;
+}
+
 test("主题包往返保留搭配，拒绝未知字段、未知入口和伪装图片", async t => {
   const { importTheme, exportTheme } = await import("../plugins/bilicat-icon-studio/src/theme.js");
   global.window = { BiliComponents: components.default };
@@ -178,7 +185,7 @@ test("主题包往返保留搭配，拒绝未知字段、未知入口和伪装�
   data["home-layout"] = "list-2";
   data["bg-scope"] = "settings";
   const json = exportTheme({ get: key => data[key] });
-  const { "splash-image-path": splash, "splash-mode": mode, "bg-image-path": local, "font-file": font, "font-name": name, ...shared } = data;
+  const shared = sharedTheme(data);
   assert.deepEqual(await importTheme(json), shared);
   assert.equal(JSON.parse(json).version, 4);
   const v3 = Object.fromEntries(Object.entries(shared).filter(([key]) => !key.startsWith("bg-") && key !== "cat-decorations"));
@@ -191,7 +198,7 @@ test("主题包往返保留搭配，拒绝未知字段、未知入口和伪装�
   for (const invalid of [{ "font-file": "../font.ttf" }, { "splash-image-path": "../x" }, { version: 5 }, { version: 2 }, { "bg-image-path": "../file" },
     { "bg-preset": "url(x)" }, { "bg-scope": "all" }, { "bg-opacity": "45" }, { "bg-opacity": 0 },
     { "bg-blur": ["soft"] }, { "cat-decorations": 1 },
-    { "sidebar-quick-links": ["unknown"] }, { "sidebar-quick-links": ["history", "history"] },
+    { "sidebar-page-actions": false }, { "sidebar-quick-links": ["unknown"] }, { "sidebar-quick-links": ["history", "history"] },
     { "ui-accent-global": 1 }, { "replace-header-logo": "true" }, { "header-search-style": "other" }, { "home-layout": "cols-9" }, { version: 1 }, { extra: true }, { "sidebar-shortcut": 1 }, { "sidebar-icon-pack": ["minimal"] },
     { "ui-accent-custom": "#fff; color:red" }, { "ui-radius": "wide" }, { "ui-density": [] }, { "ui-accent": "red" },
     { "custom-sidebar-icons": { game: svg } }, { "custom-sidebar-icons": { home: "https://example.org/x" } },
@@ -400,8 +407,7 @@ test("三套十三枚侧栏图标和品牌预设支持新旧主题往返", async
       "custom-sidebar-icons": {}, "brand-logo-preset": preset, "brand-logo-custom": "" };
     assert.deepEqual(await importTheme(JSON.stringify({ version: 1, ...old })), old);
     const data = { ...require("../plugins/bilicat-icon-studio/defaults.json"), ...old };
-    const { "splash-image-path": splash, "splash-mode": mode, "bg-image-path": local, "font-file": font, "font-name": name, ...shared } = data;
-    assert.deepEqual(await importTheme(exportTheme({ get: key => data[key] })), shared);
+    assert.deepEqual(await importTheme(exportTheme({ get: key => data[key] })), sharedTheme(data));
     setBrand(preset);
     if (["duotone", "fluent"].includes(preset)) assert.equal(catTV().props.viewBox, "0 0 28 28");
   }
@@ -527,7 +533,7 @@ test("快捷入口随扩展加载合并到隐藏按钮下方，退出后回退�
     assert.equal(groups.length, 1);
     return groups[0].children;
   }
-  const [links, shortcut] = sidebar();
+  const [links, pageActions, shortcut] = sidebar();
   assert.deepEqual(links._options.map(o => o.label), ["稍后再看", "我的收藏", "历史记录", "离线缓存"]);
   assert.deepEqual(links._checkboxes.map(box => box.value.value), [false, false, true, false]);
   window.__bililoader_visibility = { HOME_TABS: [], getSidebarPages: () => [], getSidebarButtons: () => [] };
@@ -540,19 +546,26 @@ test("快捷入口随扩展加载合并到隐藏按钮下方，退出后回退�
   }
   const extension = new AbortController();
   const native = loadSidebar(extension.signal);
-  assert.deepEqual(sidebar(), [...native, links, shortcut]);
-  for (const query of ["sidebar-quick-links", "sidebar-shortcut", "我的收藏"]) {
+  assert.deepEqual(sidebar(), [...native, links, pageActions, shortcut]);
+  for (const query of ["sidebar-quick-links", "sidebar-page-actions", "刷新", "sidebar-shortcut", "我的收藏"]) {
     view._catalogState.query = query;
     assert.deepEqual(view.filteredItems().map(item => item.id), ["bl-sidebar-item"]);
   }
   view._catalogState.query = "";
   extension.abort();
-  assert.deepEqual(sidebar(), [links, shortcut]);
+  assert.deepEqual(sidebar(), [links, pageActions, shortcut]);
+  const toggle = () => renderSetting(pageActions).children[1].props;
+  assert.equal(toggle()["aria-checked"], true);
+  await toggle().onClick();
+  assert.equal(ctx.config.get("sidebar-page-actions"), false);
+  assert.equal(toggle()["aria-checked"], false);
+  change("sidebar-page-actions", true);
+  assert.equal(toggle()["aria-checked"], true);
   await renderSetting(shortcut.children[0]).children[1].props.onClick();
-  assert.deepEqual(ctx.config.set.mock.calls[0].arguments, ["sidebar-shortcut", false]);
+  assert.deepEqual(ctx.config.set.mock.calls.at(-1).arguments, ["sidebar-shortcut", false]);
   const reloaded = new AbortController();
   const restored = loadSidebar(reloaded.signal);
-  assert.deepEqual(sidebar(), [...restored, links, shortcut]);
+  assert.deepEqual(sidebar(), [...restored, links, pageActions, shortcut]);
   icons.abort();
   assert.deepEqual(sidebar(), restored);
   reloaded.abort();
@@ -907,7 +920,7 @@ test("关闭后迟到的自定义壁纸不会重新挂载，重新启用后加�
 
 test("高频分组优先，工具、第三方、框架和诊断依次排在后面", () => {
   const view = new PluginConfigView({}, new AbortController().signal);
-  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-shortcuts",
+  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bilicat-clean-feed", "bl-video-item", "bilicat-shortcuts",
     "bilicat-icon-studio", "bc-wallpaper", "bc-home-header", "bc-branding", "bl-sidebar-item",
     "bilicat-fun", "bl-general-item", "download-enhance", "third", "bililoader", "bililoader-about"];
   for (const id of ids.toReversed()) {
@@ -916,4 +929,26 @@ test("高频分组优先，工具、第三方、框架和诊断依次排在后�
     view.createSettingsItem({ id, children: [], order: id === "third" ? -100 : 0 }, view.signal, owner);
   }
   assert.deepEqual(view.sections().map(item => item.id), ids);
+});
+
+test("净化设置可按商品蓝链检索，三个开关按各自默认值独立保存", async t => {
+  const { onSettingsPageLoaded } = await import("../plugins/bilicat-clean-feed/src/renderer.js");
+  const { ctx, change, dispose } = clientFixture(t);
+  const id = "bilicat-clean-feed";
+  const view = new PluginConfigView({}, new AbortController().signal);
+  for (const [key, value] of Object.entries(require("../plugins/bilicat-clean-feed/defaults.json"))) change(key, value);
+  ctx.config.set = t.mock.fn(change);
+  const plugin = new AbortController();
+  onSettingsPageLoaded(view.forPlugin(plugin.signal, id), ctx);
+  view._catalogState.query = "商品蓝链";
+  assert.deepEqual(view.filteredItems().map(item => item.id), [id]);
+  view._catalogState.query = "";
+  const controls = view.filteredItems()[0].children;
+  const toggles = () => controls.map(item => renderSetting(item).children[1].props);
+  assert.deepEqual(toggles().map(item => item["aria-checked"]), [true, false, true]);
+  for (const toggle of toggles()) await toggle.onClick();
+  assert.deepEqual(ctx.config.set.mock.calls.map(call => call.arguments),
+    [["hide-charge", false], ["hide-live", true], ["hide-pinned-goods", false]]);
+  plugin.abort();
+  dispose();
 });

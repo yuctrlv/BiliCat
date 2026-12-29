@@ -8,5 +8,10 @@
   "icon": "bilicat-icon-studio",
   "assets": "./assets",
   "defaults": "./defaults.json",
-  "injects": { "main": "./src/main.js", "renderer": "./src/renderer.js" }
+  "frames": "main",
+  "injects": {
+    "main": "./src/main.js",
+    "renderer": "./src/renderer.js",
+    "pageScripts": ["./src/pageActions.js"]
+  }
 }

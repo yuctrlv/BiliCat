@@ -14,7 +14,21 @@ export const homeLayouts = {
 const home = "[data-bc-home-layout] .home_recommends";
 const list = '[data-bc-home-layout^="list-"] .home_recommends';
 const header = "[data-bc-search] .app_header--wrapper";
+const floating = ".app_layout > .app_layout--content > .app_container > .fixed_buttons > .fixed_buttons--wrapper > .fixed_buttons--wrapper-btns";
 const styles = `
+  .bc-page-action {
+    position: absolute; z-index: 2; transform: translate(-50%, -50%); -webkit-app-region: no-drag;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    width: 44px; height: 42px; padding: 0; border: none; border-radius: 9px; cursor: pointer;
+    background: transparent; color: var(--text2); font: inherit; font-size: 10px; line-height: 12px;
+  }
+  .bc-page-action[hidden] { display: none; }
+  .bc-page-action:hover { background: var(--graph_bg_regular); color: var(--brand_pink); }
+  .bc-page-action:active svg { transform: scale(.9); }
+  @media (prefers-reduced-motion: no-preference) {
+    .bc-page-top { animation: bc-top-in .16s ease-out; }
+    @keyframes bc-top-in { from { opacity: 0; transform: translate(-50%, -30%); } }
+  }
   .bc-brand-enabled:not(:has(.app_header--left-logo-game)) .app_header--left-logo,
   .bc-brand-enabled:has(.app_header--left-logo-game) .bc-header-brand { display: none !important; }
   .bc-header-brand, .bc-header-quick-actions, .bc-header-quick-actions button {
@@ -247,6 +261,46 @@ export function mountLayout(ctx) {
     for (const [type, fn] of Object.entries(events)) document.removeEventListener(type, fn, true);
     dismissed?.removeAttribute("data-bc-dismissed");
   });
+  const hideFloating = document.createElement("style");
+  hideFloating.textContent = `${floating} { display: none !important; }`;
+  let active = window.__bilicatPageActionsActive !== false;
+  function pageButton(name, label, path) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "bc-page-action bc-page-" + name;
+    button.title = label;
+    button.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>${label}`;
+    return button;
+  }
+  const refresh = pageButton("refresh", "刷新", "M20 10a8.4 8.4 0 1 0 0 5M20 4v6h-6");
+  const toTop = pageButton("top", "回顶部", "M4 4h16M12 20V8m-6 6 6-6 6 6");
+  const buttonChanges = new MutationObserver(records => {
+    if (records.some(record => !record.target.closest?.(".icon-playing"))) schedule();
+  });
+  function syncButtons(side) {
+    buttonChanges.disconnect();
+    const enabled = active && ctx.config.get("sidebar-page-actions");
+    if (enabled && !hideFloating.isConnected) document.head.append(hideFloating);
+    if (!enabled) hideFloating.remove();
+    const group = enabled && side ? document.querySelector(floating) : null;
+    if (group) buttonChanges.observe(group, { childList: true, subtree: true, attributeFilter: ["title"] });
+    // 新版把听视频、发布动态和刷新都包在同款提示框里，只有刷新有这组标记。
+    const icon = group?.querySelector('.fixed-button-tip--trigger > button.vui_button:not(.fixed-player-btn) > svg.pe_none');
+    const reload = group?.querySelector('button[title="刷新页面"]') ??
+      (icon?.parentNode.querySelector('[data-tp="fixedBtn"]') && icon.parentNode);
+    // 原生按钮由滚动阈值控制，复用其动画和滚动容器选择逻辑。
+    for (const [button, target] of [[refresh, reload], [toTop, group?.querySelector('button[title="回到顶部"]')]]) {
+      button.onclick = target ? () => target.click() : null;
+      if (!target) button.remove();
+      else if (button.parentNode !== side) side.append(button);
+    }
+  }
+  function activityChanged() {
+    active = window.__bilicatPageActionsActive !== false;
+    sync();
+  }
+  document.addEventListener("bilicat:page-actions-active", activityChanged);
   let observed = new Set();
   function measure() {
     const tabsLeft = left && left.getBoundingClientRect().right + 14 + "px";
@@ -259,7 +313,7 @@ export function mountLayout(ctx) {
       ...document.querySelectorAll(".header_slot .vui_tabs--nav-item"),
       ...(bar?.querySelector(".app_header--center")?.querySelectorAll("*") ?? []),
     ] : [];
-    const side = picker.parentNode;
+    const side = picker.parentNode ?? refresh.parentNode ?? toTop.parentNode;
     const pages = side?.querySelector(".app_sidebar--pages-wrap");
     const settings = side?.querySelector(".app_sidebar--settings");
     const next = new Set([host, controls, buttons, side, pages, settings, ...tabs].filter(Boolean));
@@ -281,12 +335,29 @@ export function mountLayout(ctx) {
       const bottom = items(settings)[0]?.top ?? visibleRect(settings)?.top;
       if (bounds && top != null && bottom != null) {
         const center = rect => rect.bottom - rect.height / 2;
-        const target = previous ? 2 * center(last) - center(previous) : top + 21;
-        const origin = picker.offsetParent?.getBoundingClientRect() ?? bounds;
-        picker.hidden = target - 21 < top || target + 21 > bottom;
-        picker.style.left = bounds.left + bounds.width / 2 - origin.left + "px";
-        picker.style.top = target - origin.top + "px";
+        const stack = [picker, refresh, toTop].filter(node => node.parentNode === side);
+        const gap = previous ? Math.max(42, center(last) - center(previous)) : 42;
+        const room = bottom - top;
+        const pickerOnly = stack.length === 1 && stack[0] === picker;
+        const height = pickerOnly || room >= stack.length * 42 ? 42 : 34;
+        const count = Math.min(stack.length, Math.floor(Math.max(0, room) / height));
+        // 正常高度沿用原生行距，空间不足时先压缩间距，再收起放不下的末项。
+        const step = Math.min(gap, (bottom - height / 2 - center(last)) / Math.max(1, count),
+          count > 1 ? (room - height) / (count - 1) : Infinity);
+        const origin = stack[0].offsetParent?.getBoundingClientRect() ?? bounds;
+        const first = pickerOnly ? (previous ? 2 * center(last) - center(previous) : top + 21)
+          : Math.max(top + height / 2, center(last) + step);
+        stack.forEach((node, index) => {
+          const y = first + index * Math.max(height, step);
+          node.hidden = index >= count || y - height / 2 < top || y + height / 2 > bottom + .01;
+          if (node !== picker) node.style.height = height + "px";
+          else trigger.style.height = height + "px";
+          node.style.left = bounds.left + bounds.width / 2 - origin.left + "px";
+          node.style.top = y - origin.top + "px";
+        });
         if (picker.hidden) toggle(false);
+      } else {
+        for (const node of [picker, refresh, toTop]) node.hidden = true;
       }
       positionMenu();
     }
@@ -345,7 +416,9 @@ export function mountLayout(ctx) {
     const feed = /^#\/page\/home(?:\/recommends)?(?:[?#]|$)/.test(location.hash)
       && !settings && document.querySelector(".home_recommends");
     const input = controls?.querySelector(".app_header--right-search");
-    const side = feed && document.querySelector(".app_sidebar");
+    const sidebar = document.querySelector(".app_sidebar");
+    syncButtons(sidebar);
+    const side = feed && sidebar;
     if (side) {
       if (picker.parentNode !== side) {
         toggle(false);
@@ -389,7 +462,7 @@ export function mountLayout(ctx) {
     else delete root.dataset.bcHomeLayout;
     sync();
   }
-  const watched = ".app_header--wrapper, .header_slot, .app_settings, .home_recommends, .app_sidebar, .app_sidebar--pages-wrap, .app_sidebar--settings";
+  const watched = ".fixed_buttons, .fixed_buttons--wrapper-btns, .app_header--wrapper, .header_slot, .app_settings, .home_recommends, .app_sidebar, .app_sidebar--pages-wrap, .app_sidebar--settings";
   function changedLayout(records) {
     for (const record of records) {
       if (record.target.closest?.(".app_header--right-search,.bc-layout-picker,.bc-header-quick-actions")) continue;
@@ -410,6 +483,11 @@ export function mountLayout(ctx) {
   ctx.onDispose(() => {
     observer.disconnect();
     attributes.disconnect();
+    document.removeEventListener("bilicat:page-actions-active", activityChanged);
+    buttonChanges.disconnect();
+    hideFloating.remove();
+    refresh.remove();
+    toTop.remove();
     decor?.dispose();
     window.removeEventListener?.("resize", schedule);
     clearSize();

@@ -10,6 +10,7 @@
   "bg-opacity": 76,
   "bg-blur": "soft",
   "sidebar-shortcut": true,
+  "sidebar-page-actions": true,
   "sidebar-icon-pack": "default",
   "custom-sidebar-icons": {},
   "brand-logo-preset": "default",

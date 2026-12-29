@@ -1,0 +1,82 @@
+import { mountAutoNext } from "./modules/autoNext.js";
+import { sleepSetting } from "./modules/sleep/settings.js";
+import { visibilitySettings } from "./modules/visibility/settings.js";
+import { mountContextMenu } from "./modules/feed-filter/menu.js";
+import { feedFilterSettings } from "./modules/feed-filter/settings.js";
+import { mountAvNumbers, avNumberSetting } from "./modules/bv2av/renderer.js";
+import { mountShareCleanup, shareSetting } from "./modules/share.js";
+import { playerAdSetting } from "./modules/player-ad/settings.js";
+import { stealthSetting } from "./modules/stealth/settings.js";
+import { cdnSettings } from "./modules/custom-cdn/settings.js";
+
+export function onReady(ctx) {
+  if (location.pathname === "/player.html") mountAutoNext(ctx);
+}
+
+export function onPageLoaded(url, ctx) {
+  if (url.includes("#/page/home/recommends")) {
+    mountContextMenu(ctx);
+  }
+  if (url.includes("/player.html")) {
+    mountShareCleanup(ctx);
+    mountAvNumbers(ctx);
+  }
+}
+
+export function onSettingsPageLoaded(view, ctx) {
+  const visibility = visibilitySettings(view, ctx);
+  const cdn = cdnSettings(view, ctx);
+
+  view.createSettingsItem({
+    id: "bl-general-item",
+    name: "通用",
+    children: [sleepSetting(view, ctx)],
+  });
+  view.createSettingsItem({
+    id: "bl-home-item",
+    name: "首页",
+    children: [visibility.home, ...feedFilterSettings(view, ctx)],
+  });
+  view.createSettingsItem({
+    id: "bl-sidebar-item",
+    name: "侧边栏",
+    children: visibility.sidebar,
+  });
+  view.createSettingsItem({
+    id: "bl-video-item",
+    name: "视频",
+    children: [
+      avNumberSetting(view, ctx),
+      shareSetting(view, ctx),
+      playerAdSetting(view, ctx),
+      view.bind(ctx.config, "stop-auto-next", window.BiliComponents.Checkbox, {
+        label: "禁止合集 / 分 P 自动跳转下一集",
+        description: "播放结束后停在当前集，仍可手动切集。",
+      }),
+      ...cdn.video,
+    ],
+  });
+  view.createSettingsItem({
+    id: "bl-live-item",
+    name: "直播",
+    children: [
+      stealthSetting(view, ctx),
+      view.bind(ctx.config, "hide-live-gift-bar", window.BiliComponents.Checkbox, {
+        label: "隐藏直播间底部送礼栏",
+        description: "播放器自动撑满腾出的高度。",
+      }),
+      view.bind(ctx.config, "hide-live-header-widgets", window.BiliComponents.Checkbox, {
+        label: "隐藏直播间顶部活动与榜单挂件",
+        description: "保留主播头像、名称、点赞和关注。",
+      }),
+      view.bind(ctx.config, "hide-live-player-widgets", window.BiliComponents.Checkbox, {
+        label: "隐藏直播间画面浮窗挂件与小橙车弹窗",
+      }),
+      view.bind(ctx.config, "hide-live-rank-and-gifts", window.BiliComponents.Checkbox, {
+        label: "隐藏直播间右侧高能榜与投喂礼物飘条",
+        description: "保留聊天弹幕和发弹幕输入框。",
+      }),
+      ...cdn.live,
+    ],
+  });
+}

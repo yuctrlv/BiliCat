@@ -1,0 +1,97 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const Module = require("node:module");
+const main = require("../plugins/bilicat-fun/src/main.js");
+const hour = 3600000;
+
+test("跨午夜拆分今日时长，失焦和休眠打断连续计时", () => {
+  const now = new Date(2026, 11, 29, 0, 0, 3).getTime();
+  const clock = main.tick({ total: 10000, today: 10000, streak: 10000 }, now, 10000, true);
+  assert.equal(clock.today, 3000);
+  assert.equal(clock.total, 20000);
+  assert.equal(clock.streak, 20000);
+  for (const next of [main.tick(clock, now, 10000, false), main.tick(clock, now, hour, true)]) {
+    assert.equal(next.total, 20000);
+    assert.equal(next.streak, 0);
+  }
+});
+
+test("跨窗设置请求唤醒主窗口，重置时长后不会写回旧值", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: hour });
+  const calls = [];
+  const win = {
+    webContents: { getURL: () => "https://bilipc.bilibili.com/index.html#/page/home" },
+    isMinimized: () => true, isVisible: () => true,
+    restore: () => calls.push("restore"), show: () => calls.push("show"), focus: () => calls.push("focus"),
+  };
+  const app = Object.assign(new EventEmitter(), { isReady: () => true, whenReady: async () => {} });
+  const electron = { app, powerMonitor: new EventEmitter(), BrowserWindow: {
+    getFocusedWindow: () => win, getAllWindows: () => [win],
+  } };
+  const load = Module._load;
+  const mock = t.mock.method(Module, "_load", function(name, ...args) {
+    return name === "electron" ? electron : load.call(this, name, ...args);
+  });
+  const state = { clock: { total: hour }, track: true };
+  const handlers = {};
+  main.onActivate({
+    config: { get: key => state[key], async set(key, value) { state[key] = value; }, onChange() {} },
+    ipc: { handle(key, handler) { handlers[key] = handler; } },
+    onDispose(fn) { t.after(fn); },
+  });
+  mock.mock.restore();
+  await handlers.settings();
+  assert.deepEqual(calls, ["restore", "show", "focus"]);
+  assert.equal(state.openSettings, hour);
+  await handlers.reset();
+  assert.equal(state.clock.total, 0);
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(10000);
+  assert.equal(state.clock.total, 60000);
+  electron.powerMonitor.emit("suspend");
+  t.mock.timers.tick(10000);
+  assert.equal(state.clock.streak, 0);
+});
+
+test("猫猫成长分界、夜间时段、整点及独立成就开关", async () => {
+  const { title, late, reward } = await import("../plugins/bilicat-fun/src/companion.js");
+  assert.deepEqual([0,2,10,30,100].map(h => title(h * hour)), ["小奶猫","沙发干饭猫","熬夜刷番大橘","资深吸猫师","哔哩猫守护神"]);
+  assert.deepEqual([[23,29],[23,30],[4,59],[5,0]].map(([h,m]) => late(new Date(2026,11,29,h,m))), [false,true,true,false]);
+  const config = { get: key => key !== "stretch" };
+  for (const h of [1,10,50,100]) {
+    const next = { total: h * hour };
+    assert.ok(reward({ total: next.total - 1 }, next, config));
+    assert.ok(!reward(next, next, config));
+  }
+  const before = { streak: hour - 1 }, after = { streak: hour };
+  assert.ok(!reward(before, after, config));
+  assert.ok(reward(before, after, { get: () => true }));
+  assert.ok(!reward(after, after, { get: () => true }));
+});
+
+test("Worker 校验称号和 UID，拒绝超限请求，分页返回公开名单并缓存", async t => {
+  const { default: worker } = await import("../server/cloudflare-worker/worker.js");
+  const records = new Map();
+  let cached, permit = true;
+  global.caches = { default: { match: () => cached, put: (_, value) => { cached = value; } } };
+  t.after(() => { delete global.caches; });
+  const env = { LIMIT: { limit: () => ({ success: permit }) }, CATS: {
+    put(name, value, { metadata }) { records.set(name, { name, metadata }); },
+    list({ cursor }) { return cursor ? { keys: [...records.values()], list_complete: true } :
+      { keys: [], cursor: "next", list_complete: false }; },
+  } };
+  const post = (uid, title) => worker.fetch(new Request("https://cats.example/register", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, title }),
+  }), env);
+  assert.equal((await post("0", "小奶猫")).status, 400);
+  assert.equal((await post("42", "假冒管理员")).status, 400);
+  assert.equal((await post("42", "小奶猫")).status, 200);
+  permit = false;
+  assert.equal((await post("44", "小奶猫")).status, 429);
+  const get = () => worker.fetch(new Request("https://cats.example/uids.json"), env, { waitUntil() {} });
+  const res = await get();
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.deepEqual(await res.json(), { 42: "小奶猫" });
+  records.clear();
+  assert.deepEqual(await (await get()).json(), { 42: "小奶猫" });
+});

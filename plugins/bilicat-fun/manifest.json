@@ -1,0 +1,10 @@
+{
+  "manifest_version": 1,
+  "id": "bilicat-fun",
+  "name": "哔哩猫趣味工坊",
+  "description": "账号经验看板、播放导航、陪伴时长、猫友称号与轻提醒。",
+  "version": "1.0.0",
+  "author": "BiliCat",
+  "defaults": "./defaults.json",
+  "injects": { "main": "./src/main.js", "renderer": "./src/renderer.js" }
+}

@@ -1,0 +1,12 @@
+{
+  "manifest_version": 1,
+  "id": "bilicat-icon-studio",
+  "name": "图标与外观工坊",
+  "version": "1.0.0",
+  "author": "BiliCat",
+  "description": "搭配侧边栏图标与品牌 Logo，导入或分享你的哔哩猫主题。",
+  "icon": "bilicat-icon-studio",
+  "assets": "./assets",
+  "defaults": "./defaults.json",
+  "injects": { "main": "./src/main.js", "renderer": "./src/renderer.js" }
+}

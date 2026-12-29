@@ -1,0 +1,232 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { getEventListeners } = require("node:events");
+const { BiliLoader, manager, loadPluginsIfEnabled, patchConfig, startPreloads, readPluginFiles } = require("./helpers.cjs");
+
+const id = "bilicat-shortcuts";
+const dir = path.resolve(__dirname, "../plugins", id);
+class KeyEvent extends Event {
+  constructor(type, { bubbles, cancelable = true, composed, ...fields }) {
+    super(type, { bubbles, cancelable, composed });
+    Object.assign(this, fields);
+  }
+}
+
+async function player(t, rules, options) {
+  fs.cpSync(dir, path.join(BiliLoader.path.plugins, id), { recursive: true });
+  loadPluginsIfEnabled();
+  patchConfig(id, { rules });
+  const { jobs, worlds, ipc } = await startPreloads(t, options);
+  if (jobs) assert.equal(await jobs.get(id), null);
+  const page = worlds.get(0);
+  page.KeyboardEvent = KeyEvent;
+  const win = page.window;
+  const received = [];
+  win.addEventListener("keydown", event => received.push(event));
+  function press(code, extra = {}) {
+    const event = new KeyEvent("keydown", { code, ...extra });
+    win.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  return { win, received, press, ipc };
+}
+
+test("快捷键内置清单通过客户端 schema 并解析两个入口", () => {
+  const manifest = require("../plugins/bilicat-shortcuts/manifest.json");
+  const plugin = readPluginFiles(dir, manifest);
+  assert.equal(manifest.id, id);
+  assert.equal(plugin.injects.pageScripts.length, 1);
+  assert.ok(plugin.injects.renderer);
+});
+
+test("禁用只拦截原组合，关总开关和停止插件都释放捕获监听", async t => {
+  const { press, received, ipc, win } = await player(t, { play: { disabled: true } });
+  assert.equal(press("Space"), true);
+  assert.equal(received.length, 0);
+  assert.equal(press("Space", { ctrlKey: true }), false);
+  patchConfig(id, { enabled: false });
+  assert.equal(getEventListeners(win, "keydown").length, 1);
+  assert.equal(press("Space"), false);
+  patchConfig(id, { enabled: true });
+  assert.equal(press("Space"), true);
+  ipc.emit("BiliLoader.pluginsStopped", {}, [id]);
+  assert.equal(getEventListeners(win, "keydown").length, 1);
+  assert.equal(press("Space"), false);
+});
+
+test("插件中心停用、重新启用和待卸载立即影响已打开的播放窗口", async t => {
+  const { press, win } = await player(t, { play: { disabled: true } });
+  manager.setPluginEnabled(id, false);
+  assert.equal(press("Space"), false);
+  manager.setPluginEnabled(id, true);
+  assert.equal(press("Space"), true);
+  manager.uninstallPlugin(id);
+  assert.equal(getEventListeners(win, "keydown").length, 1);
+  assert.equal(press("Space"), false);
+});
+
+test("改键释放 D，Shift+D 只转发一次原键，互换键位也不会循环", async t => {
+  const { press, received } = await player(t, { danmaku: { customKey: "Shift+D" } });
+  assert.equal(press("KeyD"), true);
+  assert.equal(received.length, 0);
+  assert.equal(press("KeyD", { shiftKey: true }), true);
+  assert.deepEqual(received.map(e => [e.key, e.code, e.keyCode, e.shiftKey]), [["d", "KeyD", 68, false]]);
+  patchConfig(id, { rules: { danmaku: { customKey: "F" }, fullscreen: { customKey: "KeyD" } } });
+  assert.equal(press("KeyF"), true);
+  assert.equal(press("KeyD"), true);
+  assert.deepEqual(received.map(e => e.code), ["KeyD", "KeyD", "KeyF"]);
+});
+
+test("搜索、弹幕、评论、选择框及输入法合成期间不吞键", async t => {
+  const { press, received } = await player(t, { danmaku: { disabled: true } });
+  for (const target of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { isContentEditable: true }]) {
+    assert.equal(press("KeyD", { composedPath: () => [target] }), false);
+  }
+  assert.equal(press("KeyD", { isComposing: true }), false);
+  assert.equal(received.length, 5);
+});
+
+test("冲突检查识别默认键、组合键别名和已释放的按键", async t => {
+  const { win } = await player(t, {});
+  const { conflict } = win.__bilicatShortcuts;
+  assert.equal(conflict("play", "KeyD", {}), "弹幕开关");
+  assert.equal(conflict("play", "Shift+W", {}), "投币（组合键）");
+  assert.equal(conflict("play", "Alt+F", { mute: { customKey: "Alt+KeyF" } }), "静音切换");
+  assert.equal(conflict("play", "D", { danmaku: { disabled: true } }), undefined);
+});
+
+async function editor(t) {
+  const { win, press } = await player(t, {});
+  const { onSettingsPageLoaded } = await import("../plugins/bilicat-shortcuts/src/renderer.js");
+  let section, render, notify;
+  const cleanups = [];
+  const changes = [];
+  const config = {
+    get: key => key === "blockedKeys" ? [] : {},
+    async patch(data) { for (const [key, value] of Object.entries(data)) notify(key, value); changes.push(data); },
+    onChange(fn) { notify = fn; return () => { notify = null; }; },
+    async set(key, value) { changes.push(value); notify(key, value); },
+  };
+  global.window = win;
+  global.document = { querySelector: () => null };
+  t.after(() => { delete global.document; });
+  global.Vue = { ref: value => ({ value }), h: (type, props, children) => ({ type, props, children }) };
+  win.BiliComponents = { ContentDialog: class {
+    constructor({ content }) { this.content = content; }
+    show() { render = this.content; }
+    hide() {}
+  } };
+  t.after(() => {
+    cleanups.forEach(fn => fn());
+    delete global.window;
+    delete global.Vue;
+  });
+  onSettingsPageLoaded({ bind() {}, createSettingsItem(item) { section = item; } }, {
+    config, onDispose: fn => cleanups.push(fn),
+  });
+  function find(node, predicate) {
+    if (predicate(node)) return node;
+    if (Array.isArray(node?.children)) {
+      for (const child of node.children) {
+        const match = find(child, predicate);
+        if (match) return match;
+      }
+    }
+  }
+  const click = (node, text) => find(node, child => child?.type === "button" && child.children?.startsWith(text))
+    .props.onClick({ currentTarget: { focus() {} } });
+  click(section.children.find(child => typeof child?.type === "function").type(), "管理快捷键");
+  return { find, render, click, press, changes, win };
+}
+
+test("管理弹窗录制时 Esc 取消、冲突不保存，改键后能还原", async t => {
+  const { find, render, click, press, changes } = await editor(t);
+  const row = () => find(render(), child => child?.props?.key === "danmaku");
+  click(row(), "点击改键");
+  assert.equal(press("Escape", { key: "Escape" }), true);
+  assert.equal(press("KeyG"), false);
+  click(row(), "点击改键");
+  press("KeyF", { key: "f" });
+  assert.equal(changes.length, 0);
+  click(row(), "点击改键");
+  press("KeyD", { shiftKey: true, key: "D" });
+  await Promise.resolve();
+  assert.equal(changes[0].danmaku.customKey, "Shift+D");
+  await click(row(), "还原");
+  assert.deepEqual(changes[1], {});
+});
+
+test("播放窗口禁用窗口与直播七键，保留带修饰键的组合", async t => {
+  const ids = ["openMain", "switchWindow", "focusLive", "toggleMaximize", "showBiliPet", "focusUniversal", "toggleComment"];
+  const { press } = await player(t, Object.fromEntries(ids.map(key => [key, { disabled: true }])));
+  for (const key of "ABZGPLC") {
+    assert.equal(press("Key" + key), true, key);
+    assert.equal(press("Key" + key, { altKey: true }), false);
+  }
+});
+
+for (const isMainFrame of [true, false]) {
+  test("直播间" + (isMainFrame ? "独立窗口" : "子帧") + "注入快捷键并响应停用", async t => {
+    const { press } = await player(t, { focusLive: { disabled: true } }, { webURL: "https://live.bilibili.com/123", isMainFrame });
+    assert.equal(press("KeyZ"), true);
+    manager.setPluginEnabled(id, false);
+    assert.equal(press("KeyZ"), false);
+  });
+}
+
+test("直接屏蔽组合键和 Tab，编辑、合成和删除后放行", async t => {
+  const { press } = await player(t, {});
+  patchConfig(id, { blockedKeys: ["Shift+Ctrl+KeyK", "Ctrl+Shift+K", "Tab", 1] });
+  const mods = { ctrlKey: true, shiftKey: true };
+  assert.equal(press("KeyK", mods), true);
+  assert.equal(press("KeyK"), false);
+  assert.equal(press("Tab"), true);
+  for (const target of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { isContentEditable: true }]) {
+    assert.equal(press("Tab", { composedPath: () => [target] }), false);
+  }
+  assert.equal(press("Tab", { keyCode: 229 }), false);
+  patchConfig(id, { blockedKeys: ["Tab"] });
+  assert.equal(press("KeyK", mods), false);
+  assert.equal(press("Tab"), true);
+});
+
+test("录制屏蔽时可取消、避免改键冲突、去重、单独删除和全部恢复", async t => {
+  const { find, render, click, press, changes } = await editor(t);
+  const block = async (code, extra) => {
+    click(render(), "＋ 录制屏蔽按键");
+    press(code, extra);
+    await Promise.resolve();
+  };
+  click(find(render(), child => child?.props?.key === "mute"), "点击改键");
+  press("KeyK", { ctrlKey: true });
+  await Promise.resolve();
+  await block("Escape", { key: "Escape" });
+  await block("KeyK", { ctrlKey: true });
+  assert.equal(changes.length, 1);
+  await block("KeyA");
+  await block("KeyA");
+  await block("Tab");
+  assert.equal(changes.length, 3);
+  assert.deepEqual([...changes.at(-1)], ["A", "Tab"]);
+  await click(render(), "×");
+  assert.deepEqual([...changes.at(-1)], ["Tab"]);
+  await click(render(), "全部恢复默认");
+  assert.deepEqual(changes.at(-1), { rules: {}, blockedKeys: [] });
+});
+
+test("单独松开修饰键可录制屏蔽，组合键不提前结束录制", async t => {
+  const { render, click, press, changes, win } = await editor(t);
+  const ctrl = { key: "Control", ctrlKey: true };
+  click(render(), "＋ 录制屏蔽按键");
+  press("ControlLeft", ctrl);
+  assert.equal(changes.length, 0);
+  win.dispatchEvent(new KeyEvent("keyup", { code: "ControlLeft", key: "Control" }));
+  await Promise.resolve();
+  assert.deepEqual([...changes[0]], ["ControlLeft"]);
+  assert.equal(getEventListeners(win, "keyup").length, 0);
+  patchConfig(id, { blockedKeys: ["ControlLeft"] });
+  assert.equal(press("ControlLeft", ctrl), true);
+  assert.equal(press("KeyK", { ctrlKey: true }), false);
+});

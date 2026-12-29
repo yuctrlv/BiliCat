@@ -1,0 +1,25 @@
+{
+  "name": "bililoader",
+  "version": "0.1.0-beta.4",
+  "description": "哔哩哔哩 PC 客户端插件加载器",
+  "private": true,
+  "author": {
+    "name": "Lxns"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/yuctrlv/BiliCat",
+  "bugs": { "url": "https://github.com/yuctrlv/BiliCat/issues" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yuctrlv/BiliCat.git"
+  },
+  "scripts": {
+    "setup": "node scripts/install.js",
+    "pack": "node scripts/pack-release.mjs",
+    "release": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "linkedom": "0.18.12"
+  }
+}

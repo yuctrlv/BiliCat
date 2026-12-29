@@ -1,0 +1,14 @@
+{
+  "manifest_version": 1,
+  "id": "bilicat-shortcuts",
+  "name": "快捷键管理",
+  "version": "1.0.0",
+  "author": "BiliCat",
+  "description": "逐项禁用或重新分配播放、弹幕与互动快捷键。",
+  "icon": "shortcuts",
+  "defaults": "./defaults.json",
+  "injects": {
+    "renderer": "./src/renderer.js",
+    "pageScripts": ["./src/inject.js"]
+  }
+}

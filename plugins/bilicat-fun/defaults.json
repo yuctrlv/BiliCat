@@ -1,0 +1,17 @@
+{
+  "badges": false,
+  "self": true,
+  "friends": "",
+  "snapshot": "",
+  "experience": true,
+  "track": true,
+  "night": true,
+  "stretch": true,
+  "milestones": true,
+  "register": false,
+  "service": "",
+  "hideArrows": true,
+  "episodes": false,
+  "hint": true,
+  "paws": true
+}

@@ -1,0 +1,71 @@
+function tick(clock, now, elapsed, active) {
+  const day = new Date(now).toDateString();
+  const delta = active && elapsed > 0 && elapsed <= 20000 ? elapsed : 0;
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  return {
+    day, total: clock.total + delta,
+    today: (clock.day === day ? clock.today : 0) + Math.min(now - midnight, delta),
+    streak: delta ? clock.streak + delta : 0,
+  };
+}
+exports.tick = tick;
+
+exports.onActivate = ctx => {
+  const { BrowserWindow, powerMonitor, app } = require("electron");
+  const { config } = ctx;
+  const empty = () => ({ total: 0, today: 0, streak: 0 });
+  let clock = { ...empty(), ...config.get("clock"), streak: 0 };
+  let last = Date.now(), saved = last, dirty = false, suspended = false;
+  function flush() {
+    if (!dirty) return;
+    dirty = false;
+    saved = Date.now();
+    config.set("clock", clock).catch(error => { dirty = true; console.warn(error); });
+  }
+  function sample() {
+    const now = Date.now();
+    const win = app.isReady() && BrowserWindow.getFocusedWindow();
+    const active = config.get("track") && !suspended && win && win.isVisible() &&
+      /\/(index|player)\.html$/.test(new URL(win.webContents.getURL() || "about:blank").pathname);
+    const next = tick(clock, now, now - last, active);
+    last = now;
+    dirty ||= next.total !== clock.total || next.day !== clock.day || next.streak !== clock.streak;
+    clock = next;
+    if (!active || now - saved >= 60000) flush();
+  }
+  config.onChange(key => {
+    if (key === "track") { last = Date.now(); clock = { ...clock, streak: 0 }; dirty = true; flush(); }
+  });
+  const pause = () => { suspended = true; sample(); };
+  const resume = () => { last = Date.now(); suspended = false; };
+  let disposed = false;
+  app.whenReady().then(() => {
+    if (disposed) return;
+    powerMonitor.on("suspend", pause);
+    powerMonitor.on("resume", resume);
+  });
+  app.on("before-quit", flush);
+  const timer = setInterval(sample, 10000);
+  ctx.onDispose(() => {
+    disposed = true;
+    app.off("before-quit", flush);
+    clearInterval(timer);
+    powerMonitor.off("suspend", pause);
+    powerMonitor.off("resume", resume);
+  });
+  ctx.ipc.handle("reset", async () => {
+    last = Date.now();
+    await config.set("clock", empty());
+    clock = empty();
+    dirty = false;
+  });
+  ctx.ipc.handle("settings", async () => {
+    const win = BrowserWindow.getAllWindows().find(w =>
+      /\/index\.html(?:[?#]|$)/.test(w.webContents.getURL()));
+    if (!win) throw new Error("未找到主窗口");
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    await config.set("openSettings", Date.now());
+  });
+};

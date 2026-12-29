@@ -1,0 +1,12 @@
+name = "bilicat-friends"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[[kv_namespaces]]
+binding = "CATS"
+id = "替换为你的KV命名空间ID"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "2401"
+simple = { limit = 5, period = 60 }

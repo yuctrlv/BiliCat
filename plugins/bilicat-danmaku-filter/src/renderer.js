@@ -1,0 +1,167 @@
+import { save, words, videoKey } from "./rules.js";
+import { mountPlayer } from "./player.js";
+
+const options = {
+  deduplicate: "相似合并 · 15 秒", repeater: "隐藏单条复读",
+  bait: "拦截钓鱼跟风", quickBlock: "右键屏蔽此句",
+};
+const css = `
+  [data-bc-muted] { visibility: hidden !important; opacity: 0 !important; }
+  [data-bc-count]::after { content: attr(data-bc-count); margin-left: .4em; padding: .08em .45em; border-radius: 1em; background: #10121ccc; color: #fff; font-size: .72em; }
+  .bpx-player-dm-setting-left:has(.bc-dm) { overflow-y: auto; overscroll-behavior: contain; max-height: min(540px, 75vh); scrollbar-width: thin; }
+  .bpx-player-dm-setting-wrap:has(.bc-dm):not(.bpx-player-right-wrap),
+  .bpx-player-dm-setting-wrap:not(.bpx-player-right-wrap) :is(.bui-panel,.bui-panel-wrap,.bui-panel-item):has(.bc-dm) {
+    height: min(540px,75vh) !important;
+  }
+  .bpx-player-dm-setting-left .bc-dm { clear: both; }
+  .bpx-player-dm-setting-left:has(.bc-dm) .bpx-player-dm-setting-left-more { position: static; }
+  .bc-dm { display: grid; gap: 8px; padding: 10px 0; font-size: 13px; color: inherit; line-height: 1.45; text-align: left; -webkit-app-region: no-drag; }
+  .bc-dm-player { color: #fff; font-size: 12px; border-top: 1px solid #fff2; --bc-soft: #ffffff16; --bc-line: #ffffff20; }
+  .bc-dm > div { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .bc-dm-player input::placeholder { color: #fff9; }
+  .bc-dm > div:first-child { max-height: 110px; overflow: auto; }
+  .bc-dm strong { margin-right: auto; }
+  .bc-dm :is(button,input), .bc-dm-quick {
+    appearance: none; cursor: pointer; background: var(--bc-soft,#ffffff18); border: 1px solid var(--bc-line,#ffffff20);
+    color: inherit; padding: 4px 9px; border-radius: 12px; font: inherit; max-width: 100%; min-height: 26px; overflow-wrap: anywhere;
+  }
+  .bc-dm input { flex: 1; min-width: 80px; cursor: text; user-select: text; }
+  .bc-dm button:is(:hover,[aria-pressed=true]), .bc-dm input:focus { border-color: var(--brand_pink,#ff6699); outline: none; }
+  .bc-dm button[aria-pressed=true] { background: color-mix(in srgb,var(--brand_pink,#ff6699) 24%,transparent); }
+  .bc-dm button:disabled { opacity: .5; cursor: default; }
+  .bc-dm .bc-dm-tags { max-height: 90px; overflow: auto; }
+  .bc-dm .bc-dm-switches button { flex: 1 1 44%; }
+  .bc-dm-quick { background: #262731; color: white; display: block; margin: 5px; padding: 8px 12px; }
+`;
+
+function element(tag, text = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  return el;
+}
+
+export function editor(ctx, player) {
+  const { config } = ctx;
+  const node = element("section");
+  node.className = "bc-dm" + (player ? " bc-dm-player" : "");
+  const head = element("div"), field = element("div"), tags = element("div");
+  const tools = element("div"), switches = element("div"), message = element("small");
+  const input = element("input");
+  input.className = "bc-input";
+  input.placeholder = "关键词或 /正则/，回车添加";
+  input.maxLength = 120;
+  input.setAttribute("aria-label", "添加屏蔽词");
+  tags.className = "bc-dm-tags";
+  switches.className = "bc-dm-switches";
+  message.setAttribute("role", "status");
+  node.append(head, field, tags, tools, switches, message);
+  let id = "", local = player, busy = false;
+  const list = () => local ? config.get("videoWords")[id] || [] : config.get("globalWords");
+  const report = text => { message.textContent = text; };
+  async function run(fn) {
+    if (busy) return;
+    busy = true;
+    report("");
+    try { await fn(); } catch (error) { report(error.message); }
+    finally { busy = false; }
+  }
+  function button(label, action, active) {
+    const btn = element("button", label);
+    btn.className = "bc-btn";
+    btn.type = "button";
+    if (active !== undefined) btn.setAttribute("aria-pressed", String(active));
+    btn.onclick = () => run(action);
+    return btn;
+  }
+  function select(key) {
+    local = !!key;
+    if (local) id = key;
+    input.value = "";
+    render();
+  }
+  function write(items) {
+    if (local && (!id || (player && videoKey(window.biliPlayer) !== id))) throw Error("视频已切换，请重新操作");
+    return save(config, local ? id : "", items);
+  }
+  async function add() {
+    const value = input.value.trim();
+    if (!value) return;
+    await write([...list(), value]);
+    if (input.value.trim() === value) input.value = "";
+  }
+  const submit = button("添加", add);
+  field.append(input, submit);
+  for (const type of ["click","keydown","keyup","keypress","pointerdown"]) node.addEventListener(type, e => e.stopPropagation());
+  input.onkeydown = e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); run(add); }
+  };
+  function render() {
+    const videos = Object.keys(config.get("videoWords"));
+    if (!player && local && !videos.includes(id)) local = false;
+    head.replaceChildren(element("strong", "BiliCat 弹幕屏蔽"));
+    if (player) {
+      const tab = button("本视频", () => select(id), local);
+      tab.disabled = !id;
+      head.append(tab);
+    } else {
+      for (const key of videos) head.append(button(key, () => select(key), local && id === key));
+    }
+    head.append(button("全局", () => select(""), !local));
+    input.disabled = submit.disabled = local && !id;
+    tags.replaceChildren(...list().map(word => button(word + " ×", () => write(list().filter(w => w !== word)))));
+    tools.replaceChildren();
+    if (local && id) tools.append(button("清空本视频", () => write([])));
+    tools.append(button("导入", () => {
+      const target = local ? id : "";
+      window.BiliComponents.IconTools.chooseFile(".json", async file => {
+        if (file.size > 256000) throw Error("规则文件不能超过 250 KB");
+        const incoming = words(JSON.parse(await file.text()));
+        if (ctx.signal.aborted || target !== (local ? id : "")) return;
+        await write([...list(), ...incoming]);
+      }, report);
+    }), button("导出", () => {
+      const link = element("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(list(), null, 2)], { type: "application/json" }));
+      link.download = "BiliCat-" + (local ? id : "global") + ".json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    }));
+    switches.replaceChildren(...Object.entries(options).map(([key, label]) => {
+      const enabled = config.get(key);
+      return button((enabled ? "✓ " : "") + label, () => config.set(key, !enabled), enabled);
+    }));
+  }
+  ctx.onDispose(config.onChange(render));
+  ctx.onDispose(() => node.remove());
+  render();
+  return {
+    node, get id() { return id; },
+    switchVideo(key) {
+      id = key;
+      input.value = "";
+      report(key ? "" : "正在识别视频");
+      render();
+    },
+  };
+}
+
+export function onReady(ctx) {
+  const style = element("style", css);
+  document.head.append(style);
+  ctx.onDispose(() => style.remove());
+  if (location.pathname.endsWith("/player.html") || location.pathname.endsWith("/index.html")) {
+    mountPlayer(ctx, editor(ctx, true));
+  }
+}
+
+export function onSettingsPageLoaded(view, ctx) {
+  const panel = editor(ctx, false);
+  view.createSettingsItem({
+    id: "bilicat-danmaku-filter", name: "弹幕屏蔽增强",
+    description: "关键词 正则 合并 复读 钓鱼 本视频 全局",
+    children: [
+      Vue.h("div", { onVnodeMounted: vnode => vnode.el.append(panel.node) }),
+      Vue.h("p", { class: "bc-muted" }, "在播放器添加本视频规则后，可按视频号管理。导入和导出仅针对所选列表。正则支持一个量词，不支持分组和引用。"),
+    ],
+  });
+}

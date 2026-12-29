@@ -1,0 +1,11 @@
+{
+  "manifest_version": 1,
+  "id": "bilicat-danmaku-filter",
+  "name": "弹幕屏蔽增强",
+  "version": "1.0.0",
+  "author": "BiliCat",
+  "description": "按视频或全局管理关键词和正则，过滤短时间内重复出现的弹幕。",
+  "icon": "bilicat-danmaku-filter",
+  "defaults": "./defaults.json",
+  "injects": { "renderer": "./src/renderer.js" }
+}

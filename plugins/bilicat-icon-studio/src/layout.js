@@ -93,6 +93,9 @@ const styles = `
   ${header} [data-bc-dismissed] :is(.search-panel,.search-panel-popover) {
     visibility: hidden !important; pointer-events: none !important;
   }
+  ${header} [data-bc-dismissed] .header_search--input:not(:focus-within) {
+    border-color: transparent !important; transition: none !important;
+  }
   [data-bc-search="default"] { --bc-search-width: 300px; }
   html[data-bc-search]:not([data-bc-search="default"]) .app_header--right-search { margin-right: auto; }
   ${header} .bc-header-quick-actions { margin-left: 10px; }
@@ -241,8 +244,23 @@ export function mountLayout(ctx) {
   let left = null, search, decor;
   // 客户端 blur 延迟 200ms 才清状态。保留原生点击候选项和历史记录的机会。
   let pressed, dismissed;
+  function dismissSearch() {
+    if (!root.dataset.bcSearch) return;
+    const host = document.querySelector(".app_header--right-search");
+    if (!host || host.hasAttribute("data-bc-dismissed")) return;
+    const input = host.querySelector(".header_search--input input");
+    if (document.activeElement !== input && !host.classList.contains("search_active") &&
+        !host.querySelector(".search-panel,.search-panel-popover")) return;
+    host.setAttribute("data-bc-dismissed", "");
+    dismissed = host;
+    input?.blur();
+  }
+  function keydown(event) {
+    if (event.key === "Escape" && !event.isComposing) dismissSearch();
+  }
   function pointer(event) {
     pressed = event.target.closest?.(".search-panel,.search-panel-popover");
+    if (!pressed && !event.target.closest?.(".header_search--input")) dismissSearch();
   }
   function release() { pressed = null; }
   function focus(event) {
@@ -255,7 +273,7 @@ export function mountLayout(ctx) {
       dismissed = host;
     }
   }
-  const events = { pointerdown: pointer, pointerup: release, pointercancel: release, focusin: focus, focusout: focus };
+  const events = { pointerdown: pointer, mousedown: pointer, keydown, pointerup: release, mouseup: release, pointercancel: release, focusin: focus, focusout: focus };
   for (const [type, fn] of Object.entries(events)) document.addEventListener(type, fn, true);
   ctx.onDispose(() => {
     for (const [type, fn] of Object.entries(events)) document.removeEventListener(type, fn, true);

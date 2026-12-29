@@ -13,7 +13,7 @@
   <a href="https://github.com/yuctrlv/BiliCat/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/yuctrlv/BiliCat/tests.yml?style=flat-square&label=Tests" alt="Tests" /></a>
 </p>
 
-[下载安装](#-快速安装) · [功能特性](#-功能特性) · [内置模块](#-内置模块) · [本地开发](#-本地开发) · [致谢](#-开源协议与致谢)
+[下载安装](#-快速安装) · [界面预览](#界面预览) · [功能特性](#-功能特性) · [内置模块](#-内置模块) · [本地开发](#-本地开发) · [致谢](#-开源协议与致谢)
 
 </div>
 
@@ -21,6 +21,19 @@
 
 > [!NOTE]
 > BiliCat 是一款面向 **哔哩哔哩 Windows 官方桌面客户端** 的轻量开源增强工具，基于 **[JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader)** 二次开发，所有功能均可按需开关，支持一键安装与无损还原。
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/home.png" alt="星空猫夜首页，宽幅搜索框与侧栏布局、刷新按钮" /><br />首页 · 星空猫夜</td>
+    <td width="50%"><img src="docs/assets/screenshots/live.png" alt="侧栏收起后的直播画面与播控条弹幕输入框" /><br />直播 · 收起侧栏</td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/screenshots/settings.png" alt="BiliCat 设置目录、弹幕屏蔽和首页净化开关" /><br />设置 · 弹幕与内容净化</td>
+    <td><img src="docs/assets/screenshots/shortcuts.png" alt="管理快捷键弹窗，可逐项改键、停用和还原" /><br />快捷键 · 录制与管理</td>
+  </tr>
+</table>
 
 ## 功能特性
 

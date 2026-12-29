@@ -1,11 +1,13 @@
+const duration = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+
 function tick(clock, now, elapsed, active) {
   const day = new Date(now).toDateString();
   const delta = active && elapsed > 0 && elapsed <= 20000 ? elapsed : 0;
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   return {
-    day, total: clock.total + delta,
-    today: (clock.day === day ? clock.today : 0) + Math.min(now - midnight, delta),
-    streak: delta ? clock.streak + delta : 0,
+    day, total: duration(clock.total) + delta,
+    today: (clock.day === day ? duration(clock.today) : 0) + Math.min(now - midnight, delta),
+    streak: delta ? duration(clock.streak) + delta : 0,
   };
 }
 exports.tick = tick;

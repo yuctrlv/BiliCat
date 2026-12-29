@@ -26,6 +26,15 @@ async function read(path, signal) {
   return json.data;
 }
 
+function localDay(now) {
+  const date = new Date(now);
+  const pad = n => String(n).padStart(2, "0");
+  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+}
+
+// 仅在当前渲染进程中复用最近一次完整响应。
+let cache;
+
 export function mountAccount(ctx) {
   const style = document.createElement("style");
   style.textContent = `
@@ -38,6 +47,10 @@ export function mountAccount(ctx) {
     body .settings-acc-dropdown .dropdown_select--option {opacity:1!important}
     body .base_popover:has(.settings-acc-dropdown) {transition:none!important;animation:none!important}
     .bc-exp {font-size:12px;line-height:1.65;width: min(46%,360px);position:absolute;right:20px;top:15px;z-index:3;color:var(--text2)}
+    .bc-exp button {float:right;display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:50%;color:inherit;background:transparent;cursor:pointer}
+    .bc-exp button:hover {background:var(--brand_pink_thin,#ff66991a);color:var(--brand_pink)}
+    .bc-exp button:disabled svg {animation:bc-exp-spin .85s linear infinite}
+    @keyframes bc-exp-spin {to {transform:rotate(360deg)}}
     .bc-exp b {color:var(--text1)}
     .bc-exp progress {accent-color:var(--brand_pink,#ff6699);display:block;width:100%;height:9px;margin:4px 0}
     .bc-exp span {display:inline-block;margin:4px 4px 0 0;padding:0 6px;border-radius:10px;background:var(--graph_weak,#8882)}
@@ -48,48 +61,126 @@ export function mountAccount(ctx) {
   document.head.append(style);
   const panel = document.createElement("aside");
   panel.className = "bc-exp";
-  let card, mid, controller, expiry = 0;
-  async function sync() {
-    const user = store("UserInfoStore")?.userInfo;
-    const target = ctx.config.get("experience") && user?.isLogin &&
-      document.querySelector(".app_settings .settings_content--item.login-item .user-info")?.closest(".login-item");
-    if (target === card && mid === user?.mid && Date.now() < expiry) return;
-    controller?.abort();
-    panel.remove();
-    card = target;
-    mid = user?.mid;
-    expiry = Date.now() + 300000;
-    if (!card) return;
-    controller = new AbortController();
-    const request = controller;
-    const { signal } = request;
-    const timer = setTimeout(() => request.abort(), 9500);
-    try {
-      const info = user.level_info || (await read("web-interface/nav", signal)).level_info;
-      const stats = progress(info);
-      if (signal.aborted) return;
-      panel.innerHTML = "<b></b><progress max='100'></progress><div></div>";
-      panel.querySelector("b").textContent = stats.label;
-      panel.querySelector("progress").value = stats.percent;
-      const detail = panel.querySelector("div");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.title = "刷新经验和今日任务";
+  button.setAttribute("aria-label", button.title);
+  button.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>';
+  let card, mid, day, controller, expiry = 0, lastClick = -Infinity;
+  function render(stats, tasks, message = "") {
+    panel.replaceChildren(button);
+    if (stats) {
+      const label = document.createElement("b");
+      label.textContent = stats.label;
+      const bar = document.createElement("progress");
+      bar.max = 100;
+      bar.value = stats.percent;
+      const detail = document.createElement("div");
       detail.textContent = stats.detail;
       if (stats.percent < 100) detail.title = "每日白嫖上限 +15（登录5+观看5+分享5）；投满5币上限 +65（再+50）";
-      card.append(panel);
-      const tasks = await read("member/web/exp/reward", signal);
-      if (signal.aborted) return;
-      const coins = Math.min(50, Math.max(0, Number(tasks.coins) || 0));
+      panel.append(label, bar, detail);
+    }
+    if (tasks) {
+      // reward.coins 是经验值，不能再乘以每枚硬币的经验。
+      const coins = tasks.coins;
       for (const [name, done] of [["登录 +5", tasks.login], ["观看 +5", tasks.watch], ["分享 +5", tasks.share], ["投币 " + coins + "/50", coins >= 50]]) {
         const chip = document.createElement("span");
         chip.textContent = (done ? "✓ " : "") + name;
         if (done) chip.className = "done";
         panel.append(chip);
       }
-    } catch {
-      if (!signal.aborted && panel.isConnected) panel.append("今日任务暂不可用");
-    } finally { clearTimeout(timer); }
+    }
+    if (message) panel.append(message);
+    if (panel.parentNode !== card) card.append(panel);
   }
+  async function sync(force = false) {
+    const user = store("UserInfoStore")?.userInfo;
+    const target = ctx.config.get("experience") && user?.isLogin && user.mid &&
+      document.querySelector(".app_settings .settings_content--item.login-item .user-info")?.closest(".login-item");
+    const now = Date.now(), today = localDay(now);
+    const changed = target !== card || mid !== user?.mid || day !== today;
+    if (!changed && !force && (controller || now < expiry)) return;
+    controller?.abort();
+    controller = null;
+    if (changed) {
+      panel.remove();
+      lastClick = -Infinity;
+    }
+    card = target;
+    mid = user?.mid;
+    day = today;
+    if (!card || cache?.mid !== mid || cache.day !== day || cache.time > now) cache = null;
+    if (!card) return;
+    button.disabled = false;
+    if (cache && !force && now - cache.time < 90000) {
+      expiry = cache.time + 300000;
+      return render(cache.stats, cache.tasks);
+    }
+    if (cache) render(cache.stats, cache.tasks);
+    else render(null, null, "正在刷新…");
+    button.disabled = true;
+    const request = controller = new AbortController();
+    const { signal } = request;
+    const timer = setTimeout(() => request.abort(), 9500);
+    expiry = now + 300000;
+    try {
+      const [nav, tasks] = await Promise.all([
+        read("web-interface/nav", signal).catch(() => null),
+        read("member/web/exp/reward", signal).catch(() => null),
+      ]);
+      if (request !== controller || ctx.signal?.aborted) return;
+      const current = store("UserInfoStore")?.userInfo;
+      if (!current?.isLogin || current.mid !== mid || localDay(Date.now()) !== day) return;
+      if (nav && (!nav.isLogin || String(nav.mid) !== String(mid))) {
+        cache = null;
+        return render(null, null, "账号状态已变化，请刷新");
+      }
+      const stats = progress(nav?.level_info || current.level_info);
+      const valid = Number.isInteger(tasks?.coins) && tasks.coins >= 0 && tasks.coins <= 50 &&
+        ["login", "watch", "share"].every(key => typeof tasks[key] === "boolean");
+      if (nav && valid) cache = { mid, day, time: now, stats, tasks };
+      else cache = null;
+      render(stats, nav && valid ? tasks : null, !valid ? "今日任务暂不可用" : !nav ? "等级刷新失败，请重试" : "");
+    } catch {
+      if (request === controller) render(null, null, "经验暂不可用，请重试");
+    } finally {
+      clearTimeout(timer);
+      if (request === controller) {
+        controller = null;
+        button.disabled = false;
+      }
+    }
+  }
+  button.onclick = () => {
+    if (controller || Date.now() - lastClick < 2000) return;
+    lastClick = Date.now();
+    sync(true);
+  };
+  // 前台定点刷新，后台休眠或系统时钟变化由轮询和回到前台时的检查补足。
+  let midnight;
+  function scheduleMidnight() {
+    clearTimeout(midnight);
+    const next = new Date();
+    next.setHours(24, 0, 0, 0);
+    midnight = setTimeout(resume, Math.max(1, next.getTime() - Date.now()));
+  }
+  function resume() {
+    scheduleMidnight();
+    sync();
+  }
+  scheduleMidnight();
+  document.addEventListener("visibilitychange", resume);
   const timer = setInterval(sync, 1200);
   ctx.onDispose(ctx.config.onChange(key => { if (key === "experience") sync(); }));
-  ctx.onDispose(() => { clearInterval(timer); controller?.abort(); panel.remove(); style.remove(); });
+  ctx.onDispose(() => {
+    clearInterval(timer);
+    clearTimeout(midnight);
+    document.removeEventListener("visibilitychange", resume);
+    controller?.abort();
+    controller = null;
+    button.onclick = null;
+    panel.remove();
+    style.remove();
+  });
   sync();
 }

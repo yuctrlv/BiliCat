@@ -95,3 +95,15 @@ test("Worker 校验称号和 UID，拒绝超限请求，分页返回公开名单
   records.clear();
   assert.deepEqual(await (await get()).json(), { 42: "小奶猫" });
 });
+
+test("陪伴时长配置损坏时从零计时，设置卡不出现 NaN 或异常升级", async () => {
+  const { summary, growth } = await import("../plugins/bilicat-fun/src/companion.js");
+  const now = new Date(2026, 11, 30, 12);
+  const bad = { day: now.toDateString(), today: -1, total: "36000000", streak: null };
+  assert.equal(summary(null), summary({}));
+  assert.equal(summary(bad, now), summary({}));
+  assert.equal(growth(bad.total).current, 0);
+  assert.deepEqual(main.tick(bad, +now, 10000, true), {
+    day: bad.day, today: 10000, total: 10000, streak: 10000,
+  });
+});

@@ -2,8 +2,10 @@ export const stages = [
   [0, "小奶猫"], [2, "沙发干饭猫"], [10, "熬夜刷番大橘"], [30, "资深吸猫师"], [100, "哔哩猫守护神"],
 ];
 
+const duration = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+
 export function growth(total = 0) {
-  const hours = Math.max(0, Number(total) || 0) / 3600000;
+  const hours = duration(total) / 3600000;
   const current = stages.findLastIndex(([start]) => hours >= start);
   const start = stages[current][0];
   const next = stages[current + 1];
@@ -20,12 +22,13 @@ export function title(total) {
 }
 
 export function summary(clock = {}, now = new Date()) {
-  const minutes = clock.day === now.toDateString() ? Math.floor(clock.today / 60000) : 0;
-  return title(clock.total) + " · 今日 " + minutes + " 分钟 · 累计 " + ((clock.total || 0) / 3600000).toFixed(2) + " 小时";
+  const total = duration(clock?.total);
+  const minutes = clock?.day === now.toDateString() ? Math.floor(duration(clock.today) / 60000) : 0;
+  return title(total) + " · 今日 " + minutes + " 分钟 · 累计 " + (total / 3600000).toFixed(2) + " 小时";
 }
 
 export function reward(prev, next, config) {
-  if (!config.get("track")) return;
+  if (!prev || !next || !config.get("track")) return;
   const milestone = [1, 10, 50, 100].find(h => prev.total < h * 3600000 && next.total >= h * 3600000);
   const messages = [];
   if (milestone && config.get("milestones")) messages.push("一起度过了 " + milestone + " 小时，纪念一下喵！");

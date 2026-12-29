@@ -484,7 +484,7 @@ const funDefaults = () => ({ ...require("../plugins/bilicat-fun/defaults.json") 
 test("账号卡只读展示等级区间、剩余经验、天数和任务，关闭后立即移除", async t => {
   const userInfo = { isLogin: true, mid: 42, level_info: { current_level: 4, current_exp: 2000, current_min: 1500, next_exp: 3000 } };
   const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"><div class="user-info"></div><div class="bl-account-switcher"></div></div></div>', funDefaults(), { UserInfoStore: { userInfo } });
-  const fetch = t.mock.method(global, "fetch", async () => Response.json({ code: 0, data: { login: true, watch: true, share: false, coins: 30 } }));
+  const fetch = t.mock.method(global, "fetch", async url => Response.json({ code: 0, data: url.endsWith("/nav") ? userInfo : { login: true, watch: true, share: false, coins: 30 } }));
   const fun = await import("../plugins/bilicat-fun/src/renderer.js");
   fun.onPageLoaded("#/page/settings", ctx);
   await flush();
@@ -493,8 +493,8 @@ test("账号卡只读展示等级区间、剩余经验、天数和任务，关�
   assert.match(panel.querySelector("div").title, /登录5.*观看5.*分享5.*投满5币.*65/);
   assert.equal(panel.querySelectorAll(".done").length, 2);
   assert.match(panel.textContent, /投币 30\/50/);
-  assert.equal(fetch.mock.callCount(), 1);
-  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(fetch.mock.callCount(), 2);
+  const [url, options] = fetch.mock.calls.find(call => call.arguments[0].endsWith("/reward")).arguments;
   assert.equal(url, "https://api.bilibili.com/x/member/web/exp/reward");
   assert.equal(options.credentials, "include");
   assert.equal(options.method || "GET", "GET");
@@ -1123,4 +1123,107 @@ test("顶栏变化合并测量，联想列表变化不重排，停用时移除�
   assert.equal(pending.size, 1);
   ctx.dispose();
   assert.equal(pending.size, 0);
+});
+
+test("遮罩隐藏时外部按下和 Esc 立即失焦，点击候选项不会打断选择", async t => {
+  const ctx = await client(t, '<div class="app_header--wrapper"><div class="app_header--right"><div class="app_header--right-search"><div class="header_search--input"><input></div><div class="search-panel"></div></div></div></div><article></article>');
+  const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
+  mountLayout(ctx);
+  const input = document.querySelector("input"), host = document.querySelector(".app_header--right-search");
+  const blur = t.mock.method(input, "blur", () => {});
+  const fire = (node, type) => node.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { key: "Escape" }));
+  fire(document.querySelector(".search-panel"), "pointerdown");
+  fire(input, "mousedown");
+  assert.equal(blur.mock.callCount(), 0);
+  for (const type of ["pointerdown", "mousedown", "keydown"]) {
+    fire(input, "focusin");
+    fire(type === "keydown" ? input : document.querySelector("article"), type);
+    assert.ok(host.hasAttribute("data-bc-dismissed"));
+  }
+  assert.equal(blur.mock.callCount(), 3);
+  ctx.dispose();
+  fire(document.body, "mousedown");
+  assert.equal(blur.mock.callCount(), 3);
+});
+
+test("经验跨本地午夜重取两项，手动刷新限频，切号和退出不复用任务", async t => {
+  const userInfo = { isLogin: true, mid: 91, level_info: { current_level: 6, current_exp: 30000 } };
+  const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"><div class="user-info"></div></div></div>', funDefaults(), { UserInfoStore: { userInfo } });
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: +new Date(2026, 11, 30, 23, 59, 59) });
+  let coins = 50;
+  const fetch = t.mock.method(global, "fetch", async url => Response.json({ code: 0, data: url.endsWith("/nav") ? userInfo : { login: true, watch: false, share: false, coins } }));
+  const { mountAccount } = await import("../plugins/bilicat-fun/src/account.js");
+  mountAccount(ctx);
+  await flush();
+  coins = 0;
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.match(document.body.textContent, /投币 0\/50/);
+  const button = document.querySelector(".bc-exp button");
+  button.click();
+  await flush();
+  button.click();
+  assert.equal(fetch.mock.callCount(), 6);
+  userInfo.mid++;
+  t.mock.timers.tick(1200);
+  await flush();
+  assert.equal(fetch.mock.callCount(), 8);
+  userInfo.isLogin = false;
+  t.mock.timers.tick(1200);
+  assert.equal(document.querySelector(".bc-exp"), null);
+  ctx.dispose();
+});
+
+test("同账号重进设置 90 秒内复用，超过后静默刷新，离开后迟到响应不挂回", async t => {
+  const userInfo = { isLogin: true, mid: 92, level_info: { current_level: 6, current_exp: 30000 } };
+  const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"><div class="user-info"></div></div></div>', funDefaults(), { UserInfoStore: { userInfo } });
+  t.mock.timers.enable({ apis: ["Date"], now: +new Date(2026, 11, 30, 12) });
+  let slow, release;
+  const fetch = t.mock.method(global, "fetch", async url => {
+    if (slow) await slow;
+    return Response.json({ code: 0, data: url.endsWith("/nav") ? userInfo : { login: true, watch: false, share: false, coins: 20 } });
+  });
+  const { mountAccount } = await import("../plugins/bilicat-fun/src/account.js");
+  mountAccount(ctx);
+  await flush();
+  ctx.dispose();
+  t.mock.timers.tick(89000);
+  const reenter = () => mountAccount({ ...ctx, signal: new AbortController().signal });
+  reenter();
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.match(document.body.textContent, /投币 20\/50/);
+  ctx.dispose();
+  t.mock.timers.tick(2000);
+  slow = new Promise(resolve => { release = resolve; });
+  reenter();
+  assert.equal(fetch.mock.callCount(), 4);
+  assert.match(document.body.textContent, /投币 20\/50/);
+  ctx.dispose();
+  release();
+  await flush();
+  assert.equal(document.querySelector(".bc-exp"), null);
+});
+
+test("经验请求超时可手动重试，账号不匹配时不显示其他账号的奖励", async t => {
+  const userInfo = { isLogin: true, mid: 93, level_info: { current_level: 6, current_exp: 30000 } };
+  const ctx = await client(t, '<div class="app_settings"><div class="settings_content--item login-item"><div class="user-info"></div></div></div>', funDefaults(), { UserInfoStore: { userInfo } });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: +new Date(2026, 11, 30, 14) });
+  let offline = true;
+  t.mock.method(global, "fetch", (url, { signal }) => {
+    if (offline) return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    return Response.json({ code: 0, data: url.endsWith("/nav") ? { ...userInfo, mid: 94 } : { login: true, watch: true, share: true, coins: 50 } });
+  });
+  const { mountAccount } = await import("../plugins/bilicat-fun/src/account.js");
+  mountAccount(ctx);
+  const button = document.querySelector(".bc-exp button");
+  assert.ok(button.disabled);
+  t.mock.timers.tick(9500);
+  await flush();
+  assert.ok(!button.disabled);
+  assert.match(document.body.textContent, /暂不可用/);
+  offline = false;
+  button.click();
+  await flush();
+  assert.match(document.body.textContent, /账号状态已变化/);
+  assert.equal(document.querySelectorAll(".bc-exp span").length, 0);
 });

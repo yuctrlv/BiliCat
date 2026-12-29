@@ -6,7 +6,7 @@ BiliLoader is a plugin loader for the Bilibili PC desktop client (Electron-based
 
 **Language:** JavaScript (CommonJS in the main process, ES modules in the renderer)
 **Runtime:** Electron (Node.js + Chromium)
-**License:** MIT
+**License:** GPL-3.0 (upstream BiliLoader notices in THIRD_PARTY_NOTICES.md)
 
 ## Repository Structure
 
@@ -31,10 +31,13 @@ BiliLoader/
 │       └── handlers/               # Tool implementations (page, network, live, main-process)
 ├── plugins/                # Built-in plugins
 │   ├── account-switcher/
+│   ├── bilicat-danmaku-filter/
+│   ├── bilicat-fun/
+│   ├── bilicat-icon-studio/
+│   ├── bilicat-shortcuts/
 │   ├── bililoader-extension/
 │   ├── download-enhance/
-│   ├── image-viewer-enhance/
-│   └── theme-fix/
+│   └── image-viewer-enhance/
 ├── scripts/
 │   ├── install.js          # Platform setup entry
 │   ├── inject.js           # ASAR bootstrap

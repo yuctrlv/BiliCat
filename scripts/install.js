@@ -37,6 +37,27 @@ function prepareProfile() {
   }
 }
 
+function retireMergedPlugin() {
+  const root = path.resolve(__dirname, "..");
+  const plugins = path.join(root, "plugins");
+  const id = "bilicat-clean-feed";
+  const old = path.join(plugins, id);
+  if (!fs.existsSync(old)) return;
+  // 只移动发布目录内的旧内置副本，不跟随联接，也不删除可能混入的用户文件。
+  try {
+    const manifest = path.join(old, "manifest.json");
+    if ([plugins, old, manifest].some(file => fs.lstatSync(file).isSymbolicLink()) ||
+        fs.realpathSync(plugins) === fs.realpathSync(path.join(getProfilePath(), "plugins"))) return;
+    const info = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    if (info.id !== id || info.author !== "BiliCat") return;
+    const backup = path.join(root, id + "-" + require("crypto").randomUUID() + ".bak");
+    fs.renameSync(old, backup);
+    console.log("旧内置插件已备份到 " + backup);
+  } catch (error) {
+    console.warn("无法移出已合并的内置插件，启动时仍会忽略它：" + error.message);
+  }
+}
+
 function main() {
   const dir = findAppDir();
   if (!dir) throw new Error("请用 --app 指定哔哩哔哩安装目录");
@@ -55,6 +76,7 @@ function main() {
   if (linuxPort) return require("./install-linux.js")(dir);
   if (process.platform === "darwin") return require("./install-mac.js")(dir);
   const { version } = inject(resources);
+  retireMergedPlugin();
   console.log("BiliCat 已就绪，客户端基础版本 " + version + "。启动或完全重启哔哩哔哩即可生效。");
 }
 

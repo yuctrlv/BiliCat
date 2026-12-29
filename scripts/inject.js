@@ -23,6 +23,14 @@ function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
 
+// 只替换摘要，保留原有 BOM、换行格式或无换行结尾。
+function verifyChecksum(file, archive) {
+  if (!fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, "utf8");
+  if (text.trim() !== sha256(archive)) throw new Error("客户端 app.asar 校验失败");
+  return text;
+}
+
 function headerHash(archive) {
   return sha256(archive.subarray(16, 16 + archive.readUInt32LE(12)));
 }
@@ -87,10 +95,7 @@ function inject(resources, expectedVersion) {
   if (!files.node_modules?.files["electron-log"]?.files["package.json"]) {
     throw new Error("客户端缺少 BiliLoader 所需的 electron-log");
   }
-  const hasChecksum = fs.existsSync(checksum);
-  if (hasChecksum && fs.readFileSync(checksum, "utf8").trim() !== sha256(original)) {
-    throw new Error("客户端 app.asar 校验失败");
-  }
+  const checksumText = verifyChecksum(checksum, original);
   const loader = bootstrap();
   if (injected) {
     if (index.equals(loader)) return { version, headerHash: headerHash(original) };
@@ -117,9 +122,9 @@ function inject(resources, expectedVersion) {
     // 每次全量升级都从本次安装的原包创建备份，不能用上个版本的备份覆盖新版。
     fs.writeFileSync(saved, original);
     if (!injected) fs.renameSync(saved, archive + ".original");
-    if (hasChecksum) fs.writeFileSync(path.join(temp, "sha256"), sha256(patched) + "\n");
+    if (checksumText) fs.writeFileSync(path.join(temp, "sha256"), checksumText.replace(checksumText.trim(), sha256(patched)));
     fs.renameSync(staged, archive);
-    if (hasChecksum) {
+    if (checksumText) {
       try {
         fs.renameSync(path.join(temp, "sha256"), checksum);
       } catch (error) {
@@ -150,17 +155,14 @@ function uninstall(resources) {
       !client.data.equals(Buffer.concat([saved.data, client.index]))) {
     throw new Error("原版备份与当前客户端不匹配，已取消还原");
   }
-  const hasChecksum = fs.existsSync(checksum);
-  if (hasChecksum && fs.readFileSync(checksum, "utf8").trim() !== sha256(client.original)) {
-    throw new Error("客户端 app.asar 校验失败");
-  }
+  const checksumText = verifyChecksum(checksum, client.original);
   const temp = fs.mkdtempSync(path.join(resources, "bilicat-"));
   const staged = path.join(temp, "app.asar");
   try {
     fs.writeFileSync(staged, saved.original);
-    if (hasChecksum) fs.writeFileSync(path.join(temp, "sha256"), sha256(saved.original) + "\n");
+    if (checksumText) fs.writeFileSync(path.join(temp, "sha256"), checksumText.replace(checksumText.trim(), sha256(saved.original)));
     fs.renameSync(staged, archive);
-    if (hasChecksum) {
+    if (checksumText) {
       try {
         fs.renameSync(path.join(temp, "sha256"), checksum);
       } catch (error) {

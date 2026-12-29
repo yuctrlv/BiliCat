@@ -13,24 +13,24 @@
   <a href="https://github.com/yuctrlv/BiliCat/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/yuctrlv/BiliCat/tests.yml?style=flat-square&label=Tests" alt="Tests" /></a>
 </p>
 
-[下载安装](#-快速安装) · [界面预览](#界面预览) · [功能特性](#-功能特性) · [内置模块](#-内置模块) · [本地开发](#-本地开发) · [致谢](#-开源协议与致谢)
+[下载安装](#快速安装) · [界面预览](#界面预览) · [功能特性](#功能特性) · [内置插件](#内置插件) · [本地开发](#本地开发) · [致谢](#开源协议与致谢)
 
 </div>
 
 ---
 
 > [!NOTE]
-> BiliCat 是一款面向 **哔哩哔哩 Windows 官方桌面客户端** 的轻量开源增强工具，基于 **[JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader)** 二次开发，所有功能均可按需开关，支持一键安装与无损还原。
+> BiliCat 是一款面向 **哔哩哔哩 Windows 官方桌面客户端** 的轻量开源增强工具，基于 **[JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader)** 二次开发，提供界面美化、内容过滤和播放工具，支持一键安装和还原。
 
 ## 界面预览
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/home.webp" alt="星空猫夜首页，宽幅搜索框与侧栏布局、刷新按钮" /><br />首页 · 星空猫夜</td>
+    <td width="50%"><img src="docs/assets/screenshots/home.webp" alt="星空猫夜首页，趴猫搜索框与侧栏默认布局、刷新按钮" /><br />首页 · 星空猫夜</td>
     <td width="50%"><img src="docs/assets/screenshots/live.webp" alt="侧栏收起后的直播画面与播控条弹幕输入框" /><br />直播 · 收起侧栏</td>
   </tr>
   <tr>
-    <td><img src="docs/assets/screenshots/settings.png" alt="BiliCat 设置目录、弹幕屏蔽和首页净化开关" /><br />设置 · 弹幕与内容净化</td>
+    <td><img src="docs/assets/screenshots/settings.png" alt="设置目录、弹幕开关、空降链接、选集搜索与折叠选项" /><br />设置 · 弹幕与播放工具</td>
     <td><img src="docs/assets/screenshots/shortcuts.png" alt="管理快捷键弹窗，可逐项改键、停用和还原" /><br />快捷键 · 录制与管理</td>
   </tr>
 </table>
@@ -40,7 +40,7 @@
 - **外观与个性化**
   - 全局主题强调色、自定义系统字体 / 本地字体文件（`.ttf` / `.otf` / `.woff2`）
   - 内置多套侧边栏图标风格包与品牌 Logo，支持自定义侧栏图标及主题包 `.json` 导入导出
-  - 7 种首页视频排列方式、顶栏搜索框智能避让、自定义开屏启动图与全页面磨砂壁纸
+  - 7 种首页视频排列方式，布局、刷新和回顶集中在左侧栏。支持顶栏趴猫搜索框智能避让、自定义开屏启动图与全页面磨砂壁纸
 - **首页推荐与评论净化**
   - 默认屏蔽首页充电专属视频和评论区置顶带货，保留「抢先看」与普通置顶。可单独关闭首页直播推荐
   - 默认淡化已看卡片，封面左上角显示「已看」，悬停恢复清晰。仅在本机保存最近播放的 2000 个 BV 号，可在「首页」清空
@@ -51,7 +51,7 @@
   - 右键视频卡片或播放页标题可查看大图、复制封面链接
 - **广告拦截与直播间极简净化**
   - 默认屏蔽侧边栏游戏推广、推荐流与播放器右侧推广卡片；支持关闭合集 / 分 P 自动连播
-  - 直播间有 5 项独立净化开关。默认隐藏全区礼物与跨房抽奖广播、底部送礼栏、顶部活动与榜单、画面浮窗，保留主播画面与普通弹幕。右侧高能榜与投喂礼物飘条默认保留
+  - 直播间提供居中的胶囊弹幕输入框和 5 项独立净化开关。默认隐藏全区礼物与跨房抽奖广播、底部送礼栏、顶部活动与榜单、画面浮窗，保留主播画面与普通弹幕。右侧高能榜与投喂礼物飘条默认保留
 - **弹幕增强过滤**
   - 支持按视频隔离的临时屏蔽词与右键单条屏蔽，不影响其他视频
   - 支持全局关键词 / 正则屏蔽、15 秒相似弹幕自动合并计数（`×N`）、单条复读与钓鱼刷屏治理
@@ -71,14 +71,14 @@
 <details>
 <summary>无损卸载与命令行方式</summary>
 
-- **无损卸载**：打开 `BiliCat安装器.exe`，点击 **「一键卸载还原」** 即可完整还原原版 `app.asar` 与校验文件，个人配置保存在 `%APPDATA%\BiliLoader` 中不会丢失。
+- **无损卸载**：打开 `BiliCat安装器.exe`，点击 **「一键卸载还原」**。安装器核对备份后恢复原版 `app.asar`，并更新已有的校验文件，个人配置保存在 `%APPDATA%\BiliLoader` 中不会丢失。
 - **命令行安装 / 卸载**：也可直接运行根目录的 `setup.cmd` 或 `uninstall.cmd`（支持直接拖入 `哔哩哔哩.exe` 或安装目录）。
 
 </details>
 
-## 内置插件（8 个）
+## 内置插件
 
-原「清爽内容净化」已并入 BiliLoader 附属插件，在「首页」和「视频」分组分别管理。升级时沿用已有开关，保留原配置文件。
+共 8 个。原「清爽内容净化」已并入 BiliLoader 附属插件，在「首页」和「视频」分组分别管理。覆盖升级时沿用已有开关，保留原配置文件。原内置插件目录会移到解压目录根部，以 `.bak` 结尾。
 
 | 模块 | 路径 | 说明 |
 | :--- | :--- | :--- |
@@ -88,8 +88,8 @@
 | 快捷键管理 | `plugins/bilicat-shortcuts` | 22 项预设改键 / 禁用与自定义按键屏蔽 |
 | 哔哩猫趣味工坊 | `plugins/bilicat-fun` | 账号经验与任务面板、播放页导航提示与本地成长彩蛋 |
 | 账号切换 | `plugins/account-switcher` | 管理本机登录账号和快捷切换 |
-| 下载增强 | `plugins/download-enhance` | 客户端下载功能增强 |
-| 图片浏览增强 | `plugins/image-viewer-enhance` | 客户端看图功能增强 |
+| 下载增强 | `plugins/download-enhance` | 解除同时下载的视频数量限制 |
+| 图片浏览增强 | `plugins/image-viewer-enhance` | 缩放、拖动、旋转、保存原图、复制图片和链接 |
 
 ## 本地开发
 
@@ -97,7 +97,7 @@
 
 ```powershell
 # 安装依赖
-npm ci
+npm ci --ignore-scripts
 
 # 运行全部回归测试
 node --test tests/*.test.cjs

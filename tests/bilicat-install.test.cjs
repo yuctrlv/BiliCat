@@ -29,17 +29,25 @@ function client() {
   const original = Buffer.concat([header, pkg, entry]);
   fs.writeFileSync(archive, original);
   fs.writeFileSync(checksum, digest(original));
-  return { dir, resources, archive, checksum, original };
+  const bundle = path.join(dir, "bundle");
+  for (const file of [
+    "scripts/install.js", "scripts/inject.js", "scripts/setup.ps1",
+    "packages/core/src/entry.js", "packages/core/src/init/paths.js", "packages/core/src/init/defaults.json",
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(bundle, file)), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, "..", file), path.join(bundle, file));
+  }
+  return { dir, resources, archive, checksum, original, bundle };
 }
 
 test("安装和重复卸载还原原包与校验值，不覆盖用户配置", () => {
-  const { dir, archive, original, checksum } = client();
+  const { dir, archive, original, checksum, bundle } = client();
   const profile = path.join(dir, "profile");
   fs.mkdirSync(profile);
   const config = path.join(profile, "config.json");
   fs.writeFileSync(config, '{"enabled":false}');
   function run(...args) {
-    execFileSync(process.execPath, [require.resolve("../scripts/install.js"), "--app", dir, ...args], {
+    execFileSync(process.execPath, [path.join(bundle, "scripts/install.js"), "--app", dir, ...args], {
       env: { ...process.env, BILILOADER_PROFILE: profile },
     });
   }
@@ -48,9 +56,20 @@ test("安装和重复卸载还原原包与校验值，不覆盖用户配置", ()
   run("--uninstall");
   run("--uninstall");
   assert.deepEqual(fs.readFileSync(archive), original);
-  assert.equal(fs.readFileSync(checksum, "utf8").trim(), digest(original));
+  assert.equal(fs.readFileSync(checksum, "utf8"), digest(original));
   assert.ok(!fs.existsSync(archive + ".original"));
   assert.equal(fs.readFileSync(config, "utf8"), '{"enabled":false}');
+});
+
+test("升级后仍按原格式还原带 BOM 和 CRLF 的校验文件", () => {
+  const { resources, checksum, original, archive } = client();
+  const format = data => "\uFEFF" + digest(data) + "\r\n";
+  fs.writeFileSync(checksum, format(original));
+  inject(resources);
+  inject(resources);
+  assert.equal(fs.readFileSync(checksum, "utf8"), format(fs.readFileSync(archive)));
+  uninstall(resources);
+  assert.equal(fs.readFileSync(checksum, "utf8"), format(original));
 });
 
 test("同版本备份内容被替换时拒绝卸载并保留当前客户端", () => {
@@ -82,7 +101,7 @@ test("卸载时更新校验文件失败可回滚，重试仍能恢复", t => {
 
 // 用 Node 的副本代替 Electron，仅在测试目录运行向导。进程操作和交互均在子 PowerShell 中替换。
 if (process.platform === "win32") test("Windows 向导可取消，仅关闭目标目录进程，成功后可启动或跳过", () => {
-  const { dir, archive, original } = client();
+  const { dir, archive, original, bundle } = client();
   fs.copyFileSync(process.execPath, path.join(dir, "哔哩哔哩.exe"));
   const shell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
   const command = `
@@ -113,7 +132,7 @@ if (process.platform === "win32") test("Windows 向导可取消，仅关闭目�
     return execFileSync(shell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness], {
       windowsHide: true, encoding: "utf8",
       env: { ...process.env, BILILOADER_PROFILE: path.join(dir, "profile"), BC_TEST_CLIENT: dir + path.sep + "resources/..",
-        BC_SCRIPT: path.resolve(__dirname, "../scripts/setup.ps1"), BC_CONFIRM: confirm, BC_START: start, BC_UNINSTALL: uninstall },
+        BC_SCRIPT: path.join(bundle, "scripts/setup.ps1"), BC_CONFIRM: confirm, BC_START: start, BC_UNINSTALL: uninstall },
     });
   }
   assert.doesNotMatch(run("n", "n", "no"), /TEST_STOP|TEST_START/);
@@ -140,4 +159,44 @@ test("图形安装器含窗口图标，能识别模拟客户端安装与还原�
   assert.equal(inspect(), "True");
   uninstall(resources);
   assert.equal(inspect(), "False");
+});
+
+test("覆盖升级移出旧内置插件，保留自定义文件、用户插件和迁移配置", () => {
+  const { dir, archive, original, bundle } = client();
+  const profile = path.join(dir, "profile");
+  const id = "bilicat-clean-feed";
+  const old = path.join(bundle, "plugins", id);
+  const run = (...args) => execFileSync(process.execPath, [path.join(bundle, "scripts/install.js"), "--app", dir, ...args], {
+    env: { ...process.env, BILILOADER_PROFILE: profile },
+  });
+  run();
+  for (const folder of [old, path.join(profile, "plugins", id), path.join(profile, "data", id)]) {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "manifest.json"), JSON.stringify({ id, author: "BiliCat" }));
+    fs.writeFileSync(path.join(folder, "config.json"), '{"hide-live":true}');
+  }
+  run();
+  assert.equal(fs.existsSync(old), false);
+  run();
+  run("--uninstall");
+  assert.deepEqual(fs.readFileSync(archive), original);
+  const backups = fs.readdirSync(bundle).filter(name => name.endsWith(".bak"));
+  assert.equal(backups.length, 1);
+  for (const folder of [path.join(bundle, backups[0]), path.join(profile, "plugins", id), path.join(profile, "data", id)]) {
+    assert.equal(fs.readFileSync(path.join(folder, "config.json"), "utf8"), '{"hide-live":true}');
+  }
+});
+
+test("升级保留同名目录下的第三方插件", () => {
+  const { dir, bundle } = client();
+  const id = "bilicat-clean-feed";
+  const folder = path.join(bundle, "plugins", id);
+  fs.mkdirSync(folder, { recursive: true });
+  const manifest = path.join(folder, "manifest.json");
+  const text = JSON.stringify({ id, author: "third-party" });
+  fs.writeFileSync(manifest, text);
+  execFileSync(process.execPath, [path.join(bundle, "scripts/install.js"), "--app", dir], {
+    env: { ...process.env, BILILOADER_PROFILE: path.join(dir, "profile") },
+  });
+  assert.equal(fs.readFileSync(manifest, "utf8"), text);
 });

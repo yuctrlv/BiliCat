@@ -20,7 +20,7 @@
 ---
 
 > [!NOTE]
-> BiliCat 是一款面向 **哔哩哔哩 Windows 官方桌面客户端** 的轻量开源增强工具，基于 **[JoinChang/BiliLoader](https://github.com/JoinChang/BiliLoader)** 二次开发，提供界面美化、内容过滤和播放工具，支持一键安装和还原。
+> BiliCat 是一款面向 **哔哩哔哩 Windows 官方桌面客户端** 的轻量开源增强工具，基于 **[BiliLoader](https://github.com/JoinChang/BiliLoader)** 二次开发，提供界面美化、内容过滤和播放工具，支持一键安装和还原。
 
 ## 界面预览
 

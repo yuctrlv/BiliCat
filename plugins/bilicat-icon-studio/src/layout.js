@@ -18,24 +18,15 @@ const floating = ".app_layout > .app_layout--content > .app_container > .fixed_b
 const styles = `
   .bc-page-action {
     position: absolute; z-index: 2; transform: translate(-50%, -50%); -webkit-app-region: no-drag;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    width: 44px; height: 42px; padding: 0; border: none; border-radius: 9px; cursor: pointer;
-    background: transparent; color: var(--text2); font: inherit; font-size: 10px; line-height: 12px;
   }
   .bc-page-action[hidden] { display: none; }
-  /* 1080 × 658 的短窗口里，原生上下两组之间只剩 29px。 */
-  @media (max-height: 810px) {
-    .app_sidebar:has(> .bc-page-action) { padding-block: 12px !important; }
-    .app_sidebar:has(> .bc-page-action) .app_sidebar--pages-wrap > .pages-item:not(:last-child) {
-      margin-bottom: 5px !important;
-    }
-    .app_sidebar:has(> .bc-page-action) .app_sidebar--settings > .settings-item:not(:last-child) {
-      margin-bottom: 4px !important;
-    }
-  }
   .bc-page-action, .bc-layout-picker > button {
-    margin: 0; min-width: 0; min-height: 0; box-sizing: border-box; white-space: nowrap; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    margin: 0; padding: 0; border: 0; border-radius: 9px; cursor: pointer;
+    min-width: 0; min-height: 0; box-sizing: border-box; white-space: nowrap; overflow: hidden;
+    background: transparent; color: var(--text2); font: inherit;
   }
+  .bc-page-action svg, .bc-layout-picker svg { flex: none; }
   .bc-page-action:hover { background: var(--graph_bg_regular); color: var(--brand_pink); }
   .bc-page-action:active svg { transform: scale(.9); }
   @media (prefers-reduced-motion: no-preference) {
@@ -147,13 +138,9 @@ const styles = `
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     z-index: 2; -webkit-app-region: no-drag;
   }
-  .bc-layout-picker button, .bc-layout-menu button {
+  .bc-layout-menu button {
     display: flex; align-items: center; gap: 7px; cursor: pointer; font: inherit; font-size: 13px;
     border: 0; border-radius: 9px; padding: 8px 12px; color: var(--text1); background: transparent;
-  }
-  .bc-layout-picker > button {
-    flex-direction: column; justify-content: center; width: 40px; height: 42px;
-    padding: 0; gap: 1px; color: var(--text2); font-size: 10px; line-height: 12px;
   }
   .bc-layout-picker svg { color: var(--brand_pink); }
   .bc-layout-menu {
@@ -208,7 +195,7 @@ export function mountLayout(ctx) {
   const menu = document.createElement("div");
   menu.className = "bc-layout-menu";
   picker.append(trigger);
-  trigger.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+  trigger.innerHTML = '<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><rect x="5" y="5" width="7" height="7" rx="1.5"/><rect x="16" y="5" width="7" height="7" rx="1.5"/><rect x="5" y="16" width="7" height="7" rx="1.5"/><rect x="16" y="16" width="7" height="7" rx="1.5"/></svg>';
   const caption = document.createElement("span");
   trigger.append(caption);
   function positionMenu() {
@@ -300,12 +287,12 @@ export function mountLayout(ctx) {
     button.type = "button";
     button.className = "bc-page-action bc-page-" + name;
     button.title = label;
-    button.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>${label}`;
+    button.innerHTML = `<svg viewBox="0 0 28 28" fill="none" stroke="currentColor"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg><span>${label}</span>`;
     return button;
   }
-  const refresh = pageButton("refresh", "刷新", "M20 10a8.4 8.4 0 1 0 0 5M20 4v6h-6");
-  const toTop = pageButton("top", "回顶部", "M4 4h16M12 20V8m-6 6 6-6 6 6");
+  const refresh = pageButton("refresh", "刷新", "M22 11a8.5 8.5 0 1 0 0 6M22 5v6h-6");
+  const toTop = pageButton("top", "回顶部", "M5 5h18M14 23V10m-6 6 6-6 6 6");
   const buttonChanges = new MutationObserver(records => {
     if (records.some(record => !record.target.closest?.(".icon-playing"))) schedule();
   });
@@ -357,35 +344,48 @@ export function mountLayout(ctx) {
       const bounds = visibleRect(side);
       // 列表容器可能撑满余下空间，以实际可见图标为准。
       const items = group => Array.from(group?.children ?? [], visibleRect).filter(Boolean);
-      const rows = items(pages);
-      const last = rows.at(-1) ?? visibleRect(pages);
+      const rows = Array.from(pages?.children ?? [], node => ({ node, rect: visibleRect(node) }))
+        .filter(row => row.rect);
+      const last = rows.at(-1);
       const previous = rows.at(-2);
-      const top = last?.bottom;
       const bottom = items(settings)[0]?.top ?? visibleRect(settings)?.top;
-      if (bounds && top != null && bottom != null) {
-        const center = rect => rect.bottom - rect.height / 2;
+      if (bounds && last && bottom != null) {
+        const { node: reference, rect } = last;
+        const step = previous ? rect.top - previous.rect.top : rect.height + 20;
+        const icon = Array.from(reference.querySelectorAll("svg,img")).find(node => visibleRect(node));
+        const label = reference.querySelector(".b_text");
+        const image = visibleRect(icon);
+        const text = visibleRect(label);
+        const font = label && window.getComputedStyle(label);
+        const gap = image && text ? text.top - image.bottom : 4.5;
+        // 统一用 28 单位画布，按原图的 viewBox 换算线宽。
+        const stroke = icon?.getAttribute("stroke") && parseFloat(window.getComputedStyle(icon).strokeWidth);
+        const weight = stroke ? stroke * 28 / (icon.viewBox?.baseVal.width || 28) : 1.9;
         const stack = [picker, refresh, toTop].filter(node => node.parentNode === side);
-        const gap = previous ? Math.max(42, center(last) - center(previous)) : 42;
-        const room = bottom - top;
-        const height = room >= stack.length * 42 ? 42 :
-          stack.length > 1 && room < stack.length * 34 ? 30 : 34;
-        const count = Math.min(stack.length, Math.floor(Math.max(0, room) / height));
-        // 正常高度沿用原生行距，空间不足时先压缩间距，再收起放不下的末项。
-        const step = Math.min(gap, (bottom - height / 2 - center(last)) / Math.max(1, count),
-          count > 1 ? (room - height) / (count - 1) : Infinity);
-        // display:none 的 offsetParent 为 null。先还原可见性，再从视口坐标换算到父容器内边缘。
-        stack.forEach((node, index) => { node.hidden = index >= count; });
+        // 不挤压行距。必须整行放得下，并为头像预留至少 14px。
+        stack.forEach((node, i) => {
+          node.hidden = step < rect.height || rect.bottom + (i + 1) * step + 14 > bottom;
+        });
         const parent = stack[0].offsetParent;
         const origin = parent?.getBoundingClientRect() ?? bounds;
-        const x = bounds.left + bounds.width / 2 - origin.left - (parent?.clientLeft || 0) + (parent?.scrollLeft || 0);
+        const centerX = rect.width <= bounds.width && rect.left != null ?
+          rect.left + rect.width / 2 : bounds.left + bounds.width / 2;
+        const x = centerX - origin.left - (parent?.clientLeft || 0) + (parent?.scrollLeft || 0);
         const y = origin.top + (parent?.clientTop || 0) - (parent?.scrollTop || 0);
-        const first = Math.max(top + height / 2, center(last) + step);
         stack.forEach((node, index) => {
+          if (node.hidden) return;
           const button = node === picker ? trigger : node;
-          button.style.width = Math.min(node === picker ? 40 : 44, bounds.width) + "px";
-          button.style.height = height + "px";
+          Object.assign(button.style, {
+            width: Math.min(rect.width, bounds.width) + "px", height: rect.height + "px",
+            fontFamily: font?.fontFamily || "inherit", fontWeight: font?.fontWeight || "inherit",
+            fontSize: font?.fontSize || "12px", lineHeight: font?.lineHeight || "16.2px", gap: gap + "px",
+          });
+          const svg = button.querySelector("svg");
+          svg.style.width = (image?.width ?? 26) + "px";
+          svg.style.height = (image?.height ?? 26) + "px";
+          svg.setAttribute("stroke-width", String(weight));
           node.style.left = x + "px";
-          node.style.top = first + index * Math.max(height, step) - y + "px";
+          node.style.top = rect.bottom - rect.height / 2 + (index + 1) * step - y + "px";
         });
         if (picker.hidden) toggle(false);
       } else {

@@ -313,44 +313,70 @@ test("插件中心停用后新窗口保留原生悬浮组，重新启用和停�
   assert.equal(native.outerHTML, original);
 });
 
-test("短窗口侧栏给底部入口留出空间，恢复高度后显示完整操作", async t => {
-  const { native, resize, action } = await pageActionsFixture(t);
+test("侧栏沿用导航尺寸，头像留白少于 14px 时逐项收起", async t => {
+  const { native, side, resize, action } = await pageActionsFixture(t);
+  const picker = side.querySelector(".bc-layout-picker");
+  side.querySelectorAll(".pages-item").forEach((row, i) => {
+    const top = 98 + i * 67.5;
+    row.getBoundingClientRect = () => ({ left: 1, width: 64, height: 47.5, top, bottom: top + 47.5 });
+    row.innerHTML = '<svg viewBox="0 0 28 28" stroke="currentColor" stroke-width="1.9"></svg><p class="b_text"></p>';
+    row.firstElementChild.getBoundingClientRect = () => ({ width: 26, height: 26, top, bottom: top + 26 });
+    row.lastElementChild.getBoundingClientRect = () => ({ width: 64, height: 17, top: top + 30.5, bottom: top + 47.5 });
+  });
+  window.getComputedStyle = node => node.matches("svg") ? { strokeWidth: "1.9px" } :
+    { fontSize: "12px", lineHeight: "16.2px" };
   const top = document.createElement("button");
   top.title = "回到顶部";
   native.append(top);
   await flush();
-  // 「我的」下沿为 260px。压缩间距时仍须避免两个操作相互覆盖。
-  resize(400);
-  const centers = ["refresh", "top"].map(key => parseFloat(action(key).style.top));
-  assert.ok(centers[1] - centers[0] >= 34);
-  assert.ok(centers[1] + 17 <= 400);
-  resize(362);
-  assert.equal(action("top").style.top, "345px");
-  resize(360);
-  const compact = ["refresh", "top"].map(key => action(key));
-  assert.ok(compact.every(Boolean), "可用高度 100px 时三个操作都应可点击");
-  const [refreshY, topY] = compact.map(node => parseFloat(node.style.top));
-  const height = parseFloat(compact[1].style.height);
-  assert.ok(topY - refreshY >= height && topY + height / 2 <= 360);
-  resize(270);
-  assert.equal(action("refresh"), null);
+  resize(533);
   assert.equal(action("top"), null);
-  resize(620);
-  assert.equal(action("refresh").style.top, "375px");
-  assert.equal(action("top").style.top, "443px");
+  assert.ok(action("refresh"));
+  resize(496.875);
+  assert.equal(action("refresh"), null);
+  resize(429.375);
+  assert.ok(picker.hidden);
+  resize(564.375);
+  assert.equal(action("top"), null);
+  resize(564.5);
+  const nodes = [picker, action("refresh"), action("top")];
+  for (const [i, node] of nodes.entries()) {
+    assert.ok(!node.hidden);
+    const button = node === picker ? node.firstElementChild : node;
+    assert.equal(node.style.top, 324.25 + (i + 1) * 67.5 + "px");
+    assert.equal(button.style.width, "64px");
+    assert.equal(button.style.height, "47.5px");
+    assert.equal(button.style.fontSize, "12px");
+    assert.equal(button.style.lineHeight, "16.2px");
+    assert.equal(button.style.gap, "4.5px");
+    const svg = button.querySelector("svg");
+    assert.equal(svg.style.width, "26px");
+    assert.equal(svg.style.height, "26px");
+    assert.equal(svg.getAttribute("viewBox"), "0 0 28 28");
+    assert.equal(svg.getAttribute("stroke-width"), "1.9");
+  }
+  const last = side.querySelector(".pages-item:last-child");
+  last.firstElementChild.getBoundingClientRect = () => ({ width: 24, height: 24, bottom: 324.5 });
+  window.getComputedStyle = node => node.matches("svg") ? { strokeWidth: "1.65px" } :
+    { fontSize: "13px", lineHeight: "17px" };
+  resize(600);
+  for (const node of nodes) {
+    const button = node === picker ? node.firstElementChild : node;
+    assert.equal(button.style.fontSize, "13px");
+    assert.equal(button.style.lineHeight, "17px");
+    assert.equal(button.style.gap, "6.5px");
+    assert.equal(button.querySelector("svg").style.width, "24px");
+    assert.equal(button.querySelector("svg").getAttribute("stroke-width"), "1.65");
+  }
 });
 
-test("小数尺寸侧栏压缩单个排列按钮，恢复时按实际定位容器对齐三个操作", async t => {
+test("小数尺寸侧栏按定位容器对齐，单个排列按钮也保留头像间距", async t => {
   const { ctx, native, side, resize, action } = await pageActionsFixture(t);
   const picker = side.querySelector(".bc-layout-picker");
   await ctx.config.set("sidebar-page-actions", false);
-  resize(302.25);
+  resize(342);
   assert.equal(picker.hidden, false);
-  assert.ok(parseFloat(picker.style.top) + 21 <= 302.25);
-  resize(294.25);
-  assert.equal(picker.hidden, false);
-  assert.ok(parseFloat(picker.style.top) + 17 <= 294.25);
-  resize(293.75);
+  resize(341.875);
   assert.equal(picker.hidden, true);
   const parent = {
     getBoundingClientRect: () => ({ left: 5.25, top: 6.5 }),
@@ -361,15 +387,14 @@ test("小数尺寸侧栏压缩单个排列按钮，恢复时按实际定位容�
   top.title = "回到顶部";
   native.prepend(top);
   await ctx.config.set("sidebar-page-actions", true);
-  resize(362.125, { left: 13.25, width: 36.5, height: 500, top: 0 });
+  resize(478.125, { left: 13.25, width: 36.5, height: 500, top: 0 });
   const nodes = [picker, action("refresh"), action("top")];
   for (const node of nodes) {
     assert.equal(parseFloat(node.style.left) + 6.25, 31.5);
     assert.ok(parseFloat((node === picker ? node.firstElementChild : node).style.width) <= 36.5);
   }
   const centers = nodes.map(node => parseFloat(node.style.top) + 7.5);
-  assert.ok(centers[0] >= 277 && centers[2] <= 345.125);
-  assert.ok(centers[1] - centers[0] >= 34 && centers[2] - centers[1] >= 34);
+  assert.deepEqual(centers, [307, 375, 443]);
 });
 
 test("原生侧栏被移除时恢复右下角原生操作，侧栏回来后重新接管", async t => {

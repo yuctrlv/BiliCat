@@ -60,25 +60,35 @@ function author(node) {
     node.href?.match(/^https?:\/\/space\.bilibili\.com\/(\d+)(?:[/?#]|$)/)?.[1]);
 }
 
-function badge() {
+function badge(assets) {
   const el = document.createElement("span");
   el.title = "BiliCat 哔哩猫用户";
   el.setAttribute("aria-label", el.title);
-  el.style.cssText = "display:inline-flex;align-items:center;flex:none;white-space:nowrap;vertical-align:middle;margin-inline:5px;padding:0 6px;font:11px/17px sans-serif;border-radius:10px;background:#ff669918;border:1px solid #ff669944;color:var(--brand_pink,#ff6699)";
+  el.style.cssText = "display:inline-flex;align-items:center;gap:3px;flex:none;white-space:nowrap;vertical-align:middle;margin-inline:5px;padding:0 6px;font:11px/18px sans-serif;border-radius:10px;background:#ff669918;border:1px solid #ff669944;color:var(--brand_pink,#ff6699);color:color-mix(in srgb,var(--brand_pink,#ff6699) 75%,var(--text1,currentColor))";
+  const avatar = document.createElement("img");
+  avatar.alt = "";
+  avatar.style.cssText = "flex:none;width:16px;height:16px;box-sizing:border-box;object-fit:cover;border-radius:50%;border:1px solid #b58bf688;margin-inline-start:-4px";
+  avatar.addEventListener("error", () => avatar.remove(), { once: true });
+  el.append(avatar, document.createElement("span"));
+  avatar.src = assets.url("avatar.jpg");
   return el;
 }
 
-export function mountBadges({ config, onDispose }) {
+export function mountBadges({ config, assets, onDispose }, { recognition = false } = {}) {
   let dispose;
   function update() {
     dispose?.();
     dispose = null;
-    if (config.get("badges") !== true) return;
+    const showSelf = config.get("self") === true;
+    const showOthers = recognition && config.get("badges") === true;
+    if (!showSelf && !showOthers) return;
     const abort = new AbortController();
     const known = new Map();
     const refresh = new Set();
-    let self = config.get("self") ? myUid() : "";
-    for (const id of String(config.get("friends") || "").split(/[,，\s]+/)) if (uid(id)) known.set(id, "猫友");
+    let self = myUid();
+    if (showOthers) {
+      for (const id of String(config.get("friends") || "").split(/[,，\s]+/)) if (uid(id)) known.set(id, "猫友");
+    }
     const stop = window.BiliComponents.watchCommentRoots(root => {
       if (root.host && root.host.localName !== "bili-comment-user-info") return;
       const marks = new Map();
@@ -92,10 +102,10 @@ export function mountBadges({ config, onDispose }) {
         for (const node of root.querySelectorAll(names)) {
           const matched = hit(node);
           if (!matched) continue;
-          const mark = marks.get(node) || badge();
+          const mark = marks.get(node) || badge(assets);
           marks.set(node, mark);
-          const label = "🐱 " + matched;
-          if (mark.textContent !== label) mark.textContent = label;
+          const label = mark.lastElementChild;
+          if (label.textContent !== matched) label.textContent = matched;
           const name = node.closest("#user-name") || node;
           const level = name.nextElementSibling === mark ? mark.nextElementSibling : name.nextElementSibling;
           const anchor = level?.matches("#user-level,.user-level,.level,.level-link,.user-level-icon,[class*=level-]") ? level : name;
@@ -104,7 +114,7 @@ export function mountBadges({ config, onDispose }) {
       }
       function hit(node) {
         const id = author(node);
-        return id && (id === self ? title(config.get("clock")?.total) : known.get(id));
+        return id && (id === self ? showSelf && title(config.get("clock")?.total) : known.get(id));
       }
       const observer = new MutationObserver(records => {
         if (root.host || records.some(record => record.type === "attributes"
@@ -121,7 +131,7 @@ export function mountBadges({ config, onDispose }) {
         for (const mark of marks.values()) mark.remove();
       };
     });
-    const timer = config.get("self") && setInterval(() => {
+    const timer = setInterval(() => {
       const next = myUid();
       if (next === self) return;
       self = next;
@@ -134,6 +144,7 @@ export function mountBadges({ config, onDispose }) {
       for (const sync of refresh) sync();
     });
     dispose = () => { abort.abort(); clearInterval(timer); off(); stop(); };
+    if (!showOthers) return;
     const service = config.get("service");
     const url = config.get("snapshot") || (typeof service === "string" && service && service.replace(/\/$/, "") + "/uids.json");
     if (typeof url === "string" && url) loadSnapshot(url, abort.signal).then(list => {
@@ -145,7 +156,9 @@ export function mountBadges({ config, onDispose }) {
     });
   }
   onDispose(() => dispose?.());
-  onDispose(config.onChange(key => { if (["self","friends","snapshot","service","badges"].includes(key)) update(); }));
+  onDispose(config.onChange(key => {
+    if (key === "self" || (recognition && ["friends","snapshot","service","badges"].includes(key))) update();
+  }));
   update();
 }
 

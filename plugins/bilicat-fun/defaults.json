@@ -1,10 +1,10 @@
 {
   "badges": false,
-  "self": false,
   "friends": "",
   "snapshot": "",
   "experience": true,
   "track": true,
+  "self": false,
   "night": true,
   "stretch": true,
   "milestones": true,

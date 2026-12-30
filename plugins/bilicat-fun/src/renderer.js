@@ -52,9 +52,9 @@ export function onReady(ctx) {
 }
 
 function mount(ctx) {
-  mountBadges(ctx);
+  mountBadges(ctx, { recognition: SHOW_RECOGNITION_SERVER_UI });
   mountPaws(ctx);
-  mountRegistration(ctx);
+  if (SHOW_RECOGNITION_SERVER_UI) mountRegistration(ctx);
   mountCompanion(ctx);
   mountNavigation(ctx);
 }
@@ -126,6 +126,7 @@ export function onSettingsPageLoaded(view, { config, ipc, assets, onDispose }) {
         ]);
       }),
       option("track", "本地陪伴时长统计与成长称号", "主窗口或播放窗口在前台时计时，休息和里程碑提醒需要开启统计"),
+      option("self", "评论区在我的名字旁显示成长称号", "仅本机在你自己的评论旁显示当前成长称号，评论时可见，不依赖服务器"),
       option("night", "深夜护肝提示", "23:30 至次日 05:00 在前台播放视频时提醒，同一窗口每晚一次"),
       option("stretch", "喝水和伸懒腰提醒", "每段连续前台使用满 1 小时提醒一次，切到后台后重新计时"),
       option("milestones", "陪伴里程碑气泡", "累计陪伴达到 " + stages.slice(1).map(([h]) => h).join(" / ") + " 小时，升级称号时弹出"),
@@ -136,7 +137,6 @@ export function onSettingsPageLoaded(view, { config, ipc, assets, onDispose }) {
       view.bind(config, "paws", Checkbox, { label: "点赞 / 三连猫爪特效", description: "遵循系统减少动态效果偏好" }),
       ...(SHOW_RECOGNITION_SERVER_UI ? [
         view.bind(config, "badges", Checkbox, { label: "评论区猫猫认亲", description: "称号来自本机或公开名单，不代表身份认证。" }),
-        view.bind(config, "self", Checkbox, { label: "给自己显示小猫徽章" }),
         field("friends", "好友 / 测试 UID", "多个 UID 用逗号分隔"),
         field("service", "认亲服务地址", "https://….workers.dev"),
         option("register", "参与自动认亲", "向所填服务公开当前 UID 与称号，不传 Cookie。关闭后停止上报，不会撤回已有记录。"),

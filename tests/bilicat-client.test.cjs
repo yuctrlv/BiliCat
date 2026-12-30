@@ -42,7 +42,8 @@ async function client(t, body, settings = {}, stores = {}, frame) {
   window.BiliComponents = (await import("../packages/core/src/renderer/components/index.js")).default;
   document.adoptedStyleSheets = [];
   document.documentElement.style.getPropertyPriority = () => "";
-  return { config, signal: controller.signal, onDispose: fn => disposers.push(fn), dispose };
+  const assets = { url: file => "plugin://assets/" + file };
+  return { config, assets, signal: controller.signal, onDispose: fn => disposers.push(fn), dispose };
 }
 
 test("覆盖安装残留的内置主题补丁不计入插件，新版设置仍能实时切换主题", async t => {
@@ -538,14 +539,43 @@ test("合集和分 P 过滤自动接续，手动下一集、列表外单片和�
   assert.equal(media.changeP, original);
 });
 
-test("认亲默认无请求，离线匹配本人和好友，UID 复用及关闭时移除徽章", async t => {
+test("隐藏认亲时旧名单、快照和注册配置均不生效，本人称号可以独立开关", async t => {
+  const ctx = await client(t, '<bili-comments></bili-comments><div class="reply-item"><span class="user-name" data-mid="27"></span></div>', {
+    ...funDefaults(), badges: true, friends: "27", register: true,
+    service: "https://cats.example", snapshot: "https://cats.example/u",
+  }, { UserInfoStore: { userInfo: { isLogin: true, mid: 12 } } });
+  location.pathname = "/index.html";
+  const root = comment(document.querySelector("bili-comments"), "12");
+  const request = t.mock.method(global, "fetch", async () => Response.json({}));
+  (await import("../plugins/bilicat-fun/src/renderer.js")).onReady(ctx);
+  const selector = '[title="BiliCat 哔哩猫用户"]';
+  assert.ok(!root.querySelector(selector));
+  assert.ok(!document.querySelector(selector));
+  await ctx.config.set("self", true);
+  assert.ok(root.querySelector(selector));
+  await ctx.config.set("badges", false);
+  const mark = root.querySelector(selector);
+  assert.equal(mark.textContent, "小奶猫");
+  const image = mark.querySelector("img");
+  assert.equal(image.src, ctx.assets.url("avatar.jpg"));
+  image.dispatchEvent(new Event("error"));
+  assert.equal(mark.querySelector("img"), null);
+  assert.equal(mark.textContent, "小奶猫");
+  await ctx.config.set("badges", true);
+  await ctx.config.set("self", false);
+  assert.ok(!root.querySelector(selector));
+  assert.ok(!document.querySelector(selector));
+  assert.equal(request.mock.callCount(), 0);
+});
+
+test("启用认亲功能时离线匹配本人和好友，UID 复用及关闭时移除徽章", async t => {
   const ctx = await client(t, '<bili-comments></bili-comments><div class="reply-item"><span class="user-name" data-mid="27"></span></div>', {
     ...require("../plugins/bilicat-fun/defaults.json"), friends: "27, 51",
   }, { UserInfoStore: { userInfo: { isLogin: true, mid: 12 } } });
   const user = comment(document.querySelector("bili-comments"), "12");
   const fetch = t.mock.method(global, "fetch", () => assert.fail("离线模式不应联网"));
-  const fun = await import("../plugins/bilicat-fun/src/renderer.js");
-  fun.onReady(ctx);
+  const { mountBadges } = await import("../plugins/bilicat-fun/src/badges.js");
+  mountBadges(ctx, { recognition: true });
   const marks = root => root.querySelectorAll('[title="BiliCat 哔哩猫用户"]').length;
   assert.equal(marks(user) + marks(document), 0);
   await ctx.config.set("badges", true);
@@ -567,7 +597,7 @@ test("仅开启认亲才匿名下载固定 gzip 快照，不附带本机 UID", a
   const url = "https://example.org/members.json.gz";
   const ctx = await client(t, '<div class="reply-item"><span data-mid="98" class="user-name"></span></div>', { snapshot: url, friends: "27" });
   const request = t.mock.method(global, "fetch", async () => new Response(gzipSync('{"uids":["98"]}')));
-  (await import("../plugins/bilicat-fun/src/renderer.js")).onReady(ctx);
+  (await import("../plugins/bilicat-fun/src/badges.js")).mountBadges(ctx, { recognition: true });
   assert.equal(request.mock.callCount(), 0);
   const ready = Promise.withResolvers();
   const observer = new MutationObserver(() => ready.resolve());
@@ -674,14 +704,16 @@ test("评论称号紧跟 LV，公开快照只接受短文本，切换本人优�
   level.id = "user-level";
   root.append(level);
   t.mock.method(global, "fetch", async () => Response.json({ 23: "沙发干饭猫", 24: "<script>" }));
-  (await import("../plugins/bilicat-fun/src/badges.js")).mountBadges(ctx);
+  (await import("../plugins/bilicat-fun/src/badges.js")).mountBadges(ctx, { recognition: true });
   await flush();
-  assert.equal(level.nextElementSibling.textContent, "🐱 沙发干饭猫");
+  assert.equal(level.nextElementSibling.textContent, "沙发干饭猫");
   root.querySelector("#user-name").dataset.userProfileId = "18";
   await flush();
-  assert.equal(level.nextElementSibling.textContent, "🐱 熬夜刷番大橘");
+  assert.equal(level.nextElementSibling.textContent, "熬夜刷番大橘");
+  const avatar = level.nextElementSibling.querySelector("img");
   await ctx.config.set("clock", { total: 0 });
-  assert.equal(level.nextElementSibling.textContent, "🐱 小奶猫");
+  assert.equal(level.nextElementSibling.textContent, "小奶猫");
+  assert.ok(avatar && level.nextElementSibling.querySelector("img") === avatar);
   root.querySelector("#user-name").dataset.userProfileId = "24";
   await flush();
   assert.equal(level.nextElementSibling, null);
@@ -847,7 +879,7 @@ test("播放窗口请求到达时，主窗口先导航再等设置视图就绪�
 test("异步加载的等级徽章插到昵称后，猫牌随之移到等级右侧", async t => {
   const ctx = await client(t, "<bili-comments></bili-comments>", { ...funDefaults(), badges: true, friends: "23" });
   const root = comment(document.querySelector("bili-comments"), "23");
-  (await import("../plugins/bilicat-fun/src/badges.js")).mountBadges(ctx);
+  (await import("../plugins/bilicat-fun/src/badges.js")).mountBadges(ctx, { recognition: true });
   const mark = root.querySelector("[aria-label]");
   const level = document.createElement("div");
   level.id = "user-level";
@@ -989,7 +1021,8 @@ test("趣味与外观设置的原生按钮和输入均有圆角底色，文件�
     parent.append(el);
   }
   assert.ok(items.includes("paws"));
-  for (const key of ["badges", "self", "register"]) assert.ok(!items.includes(key), key);
+  assert.ok(items.includes("self"));
+  for (const key of ["badges", "register"]) assert.ok(!items.includes(key), key);
   items.forEach(item => render(item, document.body));
   for (const label of ["清零时长","选择字体文件","上传壁纸","恢复默认字体"]) assert.ok(document.body.textContent.includes(label));
   assert.equal(document.querySelector(".bc-font-controls input"), null);

@@ -753,6 +753,54 @@ test("历史按钮默认不接管，问号打开设置或永久关闭，合集�
   assert.equal(calls.length, 4);
 });
 
+test("三套侧栏底部图标的可见轮廓居中、大小相近且同套描边一致", async t => {
+  const keys = ["upload", "message", "watch-later", "favorite", "history", "bilicat", "settings"];
+  const ctx = await client(t, `<ul class="app_sidebar--settings">
+    <li class="settings-item" title="投稿"><svg></svg></li>
+    <li class="settings-item message"><svg></svg></li>
+    <li class="settings-item" title="设置"><svg></svg></li></ul>`,
+    { "sidebar-shortcut": true, "sidebar-quick-links": keys.slice(2, 5) });
+  const { mountSidebar } = await import("../plugins/bilicat-icon-studio/src/sidebar.js");
+  mountSidebar(ctx, () => {});
+  for (const pack of ["bilicat", "duotone", "minimal"]) {
+    await ctx.config.set("sidebar-icon-pack", pack);
+    const icons = [...document.querySelectorAll(".bc-custom-icon-slot > svg")];
+    assert.equal(icons.length, keys.length);
+    const stroke = Number(icons[0].getAttribute("stroke-width"));
+    assert.ok(stroke >= 1.5 && stroke <= 1.85);
+    for (const [i, svg] of icons.entries()) {
+      const name = pack + "/" + keys[i];
+      assert.equal(svg.getAttribute("viewBox"), "0 0 24 24", name);
+      assert.equal(Number(svg.getAttribute("stroke-width")), stroke, name);
+      assert.equal(svg.getAttribute("stroke"), "currentColor", name);
+      assert.equal(svg.querySelector("[transform], [stroke-width]"), null, name);
+      // linkedom 没有 getBBox。外轮廓使用绝对坐标，曲线极值落在端点上。
+      const points = [];
+      for (const shape of svg.querySelectorAll("path, rect, circle")) {
+        if (shape.getAttribute("stroke") === "none") continue;
+        const attr = key => Number(shape.getAttribute(key));
+        if (shape.localName === "path") {
+          const d = shape.getAttribute("d");
+          assert.match(d, /^[MLQCZ\d. ,]+$/, name);
+          const coords = d.match(/[\d.]+/g).map(Number);
+          for (let j = 0; j < coords.length; j += 2) points.push([coords[j], coords[j + 1]]);
+        } else if (shape.localName === "rect") {
+          points.push([attr("x"), attr("y")], [attr("x") + attr("width"), attr("y") + attr("height")]);
+        } else {
+          for (const r of [-attr("r"), attr("r")]) points.push([attr("cx") + r, attr("cy") + r]);
+        }
+      }
+      for (const axis of [0, 1]) {
+        const values = points.map(p => p[axis]);
+        const min = Math.min(...values), max = Math.max(...values);
+        const size = max - min + stroke;
+        assert.ok(size >= 18.5 && size <= 20.1, name + " " + size);
+        assert.ok(Math.abs((min + max) / 2 - 12) <= 0.3, name);
+      }
+    }
+  }
+});
+
 test("三套主题图标随客户端深浅色动态更新，停用恢复原图标", async t => {
   const ctx = await client(t, '<ul class="app_sidebar--settings"><li class="settings-item theme"><svg></svg></li></ul>', { "sidebar-icon-pack": "bilicat" });
   const { mountSidebar } = await import("../plugins/bilicat-icon-studio/src/sidebar.js");

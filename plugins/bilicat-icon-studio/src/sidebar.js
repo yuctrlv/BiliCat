@@ -145,9 +145,12 @@ export function mountSidebar(ctx, open) {
 
   function refresh() {
     const css = baseStyle + `
-      .bc-mine-link { color: var(--text2); border-radius: 8px; }
-      .bc-mine-link:is(:hover,[aria-current="page"]) { background: ${accentColor(ctx.config)}1A; }
-      .bc-shortcut:not(.bc-mine-link), .bc-mine-link:is(:hover,[aria-current="page"]), .bc-icon-replaced:is(.active, .is-active, :hover) .bc-custom-icon-slot,
+      .app_sidebar--settings > .bc-mine-link { color: var(--text2); border-radius: 8px; }
+      .app_sidebar--settings > .bc-mine-link:is(:hover,[aria-current="page"]) {
+        color: ${accentColor(ctx.config)}; background: ${accentColor(ctx.config)}1A;
+      }
+      .app_sidebar--settings > .bc-mine-link .bc-custom-icon-slot > svg { color: inherit; transition: none; }
+      .bc-shortcut:not(.bc-mine-link), .bc-icon-replaced:is(.active, .is-active, :hover) .bc-custom-icon-slot,
       .bc-icon-replaced .router-link-active .bc-custom-icon-slot { color: ${accentColor(ctx.config)}; }
     `;
     if (style.textContent !== css) style.textContent = css;

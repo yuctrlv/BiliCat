@@ -102,8 +102,13 @@ const styles = `
     left: -1px !important; right: auto !important; width: calc(100% + 2px) !important;
     top: calc(100% + 6px); box-sizing: border-box; -webkit-app-region: no-drag;
   }
+  /* 面板展开时客户端给背景加 no_drag。让 Electron 将空白拖动区的点击也送到页面。 */
+  [data-bc-search]:has(.app_header--right-search:not([data-bc-dismissed]) .header_search--bg.no_drag)
+    :is(.app_header--dragbar, .app_sidebar) {
+    -webkit-app-region: no-drag !important;
+  }
   ${header} [data-bc-dismissed] :is(.search-panel,.search-panel-popover) {
-    visibility: hidden !important; pointer-events: none !important;
+    display: none !important;
   }
   ${header} [data-bc-dismissed] .header_search--input:not(:focus-within) {
     border-color: transparent !important; transition: none !important;
@@ -250,8 +255,14 @@ export function mountLayout(ctx) {
     if (event.key === "Enter") brand.click();
   };
   let left = null, search, decor;
-  // 客户端 blur 延迟 200ms 才清状态。保留原生点击候选项和历史记录的机会。
+  // 客户端面板由焦点和悬停共同控制，blur 延迟 200ms 才清焦点。
   let pressed, dismissed;
+  function hidePanel(host) {
+    if (host.hasAttribute("data-bc-dismissed")) return;
+    host.setAttribute("data-bc-dismissed", "");
+    dismissed = host;
+    host.querySelector(".header_search--input")?.dispatchEvent(new Event("mouseleave"));
+  }
   function dismissSearch() {
     if (!root.dataset.bcSearch) return;
     const host = document.querySelector(".app_header--right-search");
@@ -259,16 +270,16 @@ export function mountLayout(ctx) {
     const input = host.querySelector(".header_search--input input");
     if (document.activeElement !== input && !host.classList.contains("search_active") &&
         !host.querySelector(".search-panel,.search-panel-popover")) return;
-    host.setAttribute("data-bc-dismissed", "");
-    dismissed = host;
+    hidePanel(host);
     input?.blur();
   }
   function keydown(event) {
     if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) dismissSearch();
   }
   function pointer(event) {
-    pressed = event.target.closest?.(".search-panel,.search-panel-popover");
-    if (!pressed && !event.target.closest?.(".header_search--input")) dismissSearch();
+    const inside = event.target.closest?.(".header_search--input,.search-panel,.search-panel-popover");
+    if (event.type !== "click") pressed = inside;
+    if (!inside) dismissSearch();
   }
   function release() { pressed = null; }
   function focus(event) {
@@ -277,14 +288,14 @@ export function mountLayout(ctx) {
     if (event.type === "focusin") {
       host.removeAttribute("data-bc-dismissed");
     } else if (!host.contains(event.relatedTarget || null) && !(pressed && host.contains(pressed))) {
-      host.setAttribute("data-bc-dismissed", "");
-      dismissed = host;
+      hidePanel(host);
     }
   }
-  const events = { pointerdown: pointer, mousedown: pointer, keydown, pointerup: release, mouseup: release, pointercancel: release, focusin: focus, focusout: focus };
-  for (const [type, fn] of Object.entries(events)) document.addEventListener(type, fn, true);
+  const events = { pointerdown: pointer, mousedown: pointer, click: pointer, keydown, pointerup: release, mouseup: release, pointercancel: release, focusin: focus, focusout: focus };
+  const frame = document.defaultView;
+  for (const [type, fn] of Object.entries(events)) frame.addEventListener(type, fn, true);
   ctx.onDispose(() => {
-    for (const [type, fn] of Object.entries(events)) document.removeEventListener(type, fn, true);
+    for (const [type, fn] of Object.entries(events)) frame.removeEventListener(type, fn, true);
     dismissed?.removeAttribute("data-bc-dismissed");
   });
   const hideFloating = document.createElement("style");

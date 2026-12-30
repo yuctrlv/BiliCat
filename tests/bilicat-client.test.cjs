@@ -1328,6 +1328,70 @@ test("顶栏变化合并测量，联想列表变化不重排，停用时移除�
   assert.equal(pending.size, 0);
 });
 
+test("精选页点击外侧视频立即收起搜索历史，清除悬停且不吞掉播放器点击", async t => {
+  const ctx = await client(t, `
+    <div class="app_header--wrapper app_header--selected"><div class="app_header--right">
+      <div class="app_header--right-search search_active">
+        <div class="header_search--bg no_drag"></div>
+        <div class="header_search--input"><input><button class="search-icon"></button>
+          <div class="search-panel search-panel-popover"><button>热搜</button></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="app_selected--player"><video></video></div>`);
+  location.hash = "#/page/selected";
+  const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
+  mountLayout(ctx);
+  const host = document.querySelector(".app_header--right-search");
+  const wrapper = host.querySelector(".header_search--input");
+  const input = host.querySelector("input"), video = document.querySelector("video");
+  const fire = (node, type) => node.dispatchEvent(new Event(type, { bubbles: true }));
+  let hovering = false, clicks = 0;
+  wrapper.addEventListener("mouseover", () => hovering = true);
+  wrapper.addEventListener("mouseleave", () => hovering = false);
+  video.addEventListener("click", () => clicks++);
+  fire(input, "focusin");
+  fire(input, "mouseover");
+  for (const target of [input, ...host.querySelectorAll("button")]) {
+    fire(target, "pointerdown");
+    fire(target, "pointerup");
+    target.click();
+    assert.ok(!host.hasAttribute("data-bc-dismissed"));
+  }
+  fire(video, "pointerdown");
+  assert.ok(host.hasAttribute("data-bc-dismissed"));
+  assert.equal(hovering, false);
+  video.click();
+  assert.equal(clicks, 1);
+  fire(input, "focusin");
+  assert.ok(!host.hasAttribute("data-bc-dismissed"));
+  video.click();
+  assert.ok(host.hasAttribute("data-bc-dismissed"));
+});
+
+test("标题栏、侧栏和 Esc 收起搜索后都能重新聚焦，保留输入内容", async t => {
+  const ctx = await client(t, `
+    <aside class="app_sidebar"></aside>
+    <div class="app_header--wrapper"><div class="app_header--right">
+      <div class="app_header--right-search">
+        <div class="header_search--input"><input><div class="search-panel"></div></div>
+      </div>
+    </div></div>`);
+  const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
+  mountLayout(ctx);
+  const host = document.querySelector(".app_header--right-search");
+  const input = host.querySelector("input");
+  input.value = "新疆";
+  for (const target of [document.querySelector(".app_header--right"), document.querySelector("aside"), input]) {
+    input.dispatchEvent(new Event("focusin", { bubbles: true }));
+    assert.ok(!host.hasAttribute("data-bc-dismissed"));
+    if (target === input) input.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: "Escape" }));
+    else target.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    assert.ok(host.hasAttribute("data-bc-dismissed"));
+    assert.equal(input.value, "新疆");
+  }
+});
+
 test("遮罩隐藏时外部按下和 Esc 立即失焦，点击候选项不会打断选择", async t => {
   const ctx = await client(t, '<div class="app_header--wrapper"><div class="app_header--right"><div class="app_header--right-search"><div class="header_search--input"><input></div><div class="search-panel"></div></div></div></div><article></article>');
   const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");

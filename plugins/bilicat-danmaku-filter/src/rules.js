@@ -1,8 +1,9 @@
 export function videoKey(player) {
   try {
-    const { bvid, aid } = player?.getManifest?.() || {};
-    if (typeof bvid === "string" && /^BV[a-zA-Z0-9]{1,20}$/.test(bvid)) return bvid;
-    if ((typeof aid === "string" || Number.isSafeInteger(aid)) && /^[1-9]\d{0,19}$/.test(aid)) return "av" + aid;
+    const { bvid, aid, cid } = player?.getManifest?.() || {};
+    const part = /^[1-9]\d{0,19}$/.test(cid) ? "-" + cid : "";
+    if (typeof bvid === "string" && /^BV[a-zA-Z0-9]{1,20}$/.test(bvid)) return bvid + part;
+    if ((typeof aid === "string" || Number.isSafeInteger(aid)) && /^[1-9]\d{0,19}$/.test(aid)) return "av" + aid + part;
   } catch { /* 播放器换源期间没有稳定的 ID */ }
   return "";
 }
@@ -55,8 +56,17 @@ function boundedTest(source, re) {
   };
 }
 
+// 快捷屏蔽保存的是完整原句，按弹幕检查上限存储，避免截断后误伤其他句子。
+function validWord(word) {
+  if (typeof word !== "string" || !word.trim()) return false;
+  return word.startsWith("整句：") ? word.length <= 515 && !!word.slice(3).trim() : word.length <= 120;
+}
+
 function parseRule(word) {
-  if (typeof word !== "string" || word.length > 120 || !word.trim()) throw Error("每条规则限 1–120 字");
+  if (!validWord(word)) throw Error("普通规则限 1–120 字，整句屏蔽限 1–512 字");
+  if (word.startsWith("整句：")) {
+    return { sentence: word.slice(3) };
+  }
   if (word.startsWith("/") && word.endsWith("/")) {
     const source = word.slice(1, -1);
     // 同步回调只允许简单正则，拒绝分组、回溯引用和多重重复。
@@ -71,6 +81,7 @@ function parseRule(word) {
 
 export function compile(word) {
   const rule = parseRule(word);
+  if (rule.sentence) return text => text.trim() === rule.sentence;
   return typeof rule === "string" ? text => text.toLowerCase().includes(rule) : text => rule(text.slice(0, 512));
 }
 
@@ -82,7 +93,10 @@ export function words(list) {
 }
 
 export function normalize(text) {
-  return text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\u200b-\u200d]/gu, "");
+  const compact = text.normalize("NFKC").toLowerCase().replace(/[\s\u200b-\u200d]/gu, "");
+  // 只压缩由同一个符号构成的整句，保留 ?!、!? 等组合的区别。
+  if (/^[\p{P}\p{S}]+$/u.test(compact)) return compact.replace(/^(.)(?:\1)+$/u, "$1");
+  return compact.replace(/\p{P}/gu, "");
 }
 
 export function videoRules(config) {
@@ -92,16 +106,19 @@ export function videoRules(config) {
 
 export function ruleList(config, id) {
   const list = id ? videoRules(config)[id] : config.get("globalWords");
-  return Array.isArray(list) ? list.slice(0, 300).filter(w => typeof w === "string" && w.length <= 120 && w.trim()) : [];
+  return Array.isArray(list) ? list.slice(0, 300).filter(validWord) : [];
 }
 
 export function matcher(config, id) {
-  const checks = [], literals = [], cache = new Map();
+  const checks = [], literals = [], exact = new Set(), cache = new Map();
   const bait = config.get("bait"), repeater = config.get("repeater");
-  for (const word of new Set([...ruleList(config), ...(id ? ruleList(config, id) : [])])) {
+  // 旧版以 BV/av 号保存的规则仍适用于全部分 P。
+  const scopes = id ? [...new Set([id.split("-")[0], id])] : [];
+  for (const word of new Set([...ruleList(config), ...scopes.flatMap(key => ruleList(config, key))])) {
     try {
       const rule = parseRule(word);
-      if (typeof rule === "string") literals.push(rule);
+      if (rule.sentence) exact.add(rule.sentence);
+      else if (typeof rule === "string") literals.push(rule);
       else checks.push(rule);
     } catch { /* 单条损坏不影响其他规则 */ }
   }
@@ -111,6 +128,10 @@ export function matcher(config, id) {
       if (key.includes("复制此弹幕") || (end > 0 && /不(?:复制|发)/u.test(key.slice(0, end)))) return true;
     }
     if (repeater && /(.{1,24})\1\1/u.test(key)) return true;
+    return explicit(text, sample);
+  }
+  function explicit(text, sample = text.slice(0, 512)) {
+    if (exact.size && exact.has(text.trim())) return true;
     if (literals.length) {
       const lower = text.toLowerCase();
       for (const literal of literals) if (lower.includes(literal)) return true;
@@ -131,6 +152,7 @@ export function matcher(config, id) {
   }
   const match = text => inspect(text).muted;
   match.inspect = inspect;
+  match.explicit = explicit;
   return match;
 }
 

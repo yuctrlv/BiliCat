@@ -1,3 +1,4 @@
+import { createHover, hoveredLine } from "./hover.js";
 import { videoKey, matcher, ruleList, save } from "./rules.js";
 import { createList } from "./list.js";
 
@@ -11,14 +12,14 @@ function reset(node) {
 
 export function mountPlayer(ctx, panel) {
   const { config } = ctx;
-  const recent = new Map();
+  const recent = new Map(), forced = new Map(), allowed = new Set();
   let seen = new WeakMap(), current, matches, engine, restore, hooked, menuItem, menuFrame, anchor;
   const player = () => window.biliPlayer;
   let list;
-  async function block(id, text) {
+  async function block(id, text, exact = false) {
     if (ctx.signal.aborted || !id || videoKey(player()) !== id) return;
     try {
-      const word = text.startsWith("/") ? "\\" + text : text;
+      const word = exact ? "整句：" + text : text.startsWith("/") ? "\\" + text : text;
       await save(config, id, [...ruleList(config, id), word]);
     } catch (error) {
       if (!ctx.signal.aborted) window.BiliComponents.Toast.show({ content: error.message });
@@ -31,6 +32,11 @@ export function mountPlayer(ctx, panel) {
     menuItem = null;
   }
   function updateRules(id) {
+    hover.clear();
+    if (current !== id || !config.get("quickBlock")) {
+      forced.clear();
+      allowed.clear();
+    }
     current = id;
     matches = matcher(config, id);
     recent.clear();
@@ -42,9 +48,22 @@ export function mountPlayer(ctx, panel) {
   function commitCounts(counts) {
     for (const [node, hit] of counts) node.setAttribute("data-bc-count", "×" + hit.count);
   }
+  function content(node) {
+    return (node.querySelector(".bili-danmaku-x-high-text") || node).textContent.trim();
+  }
+  // 播放器的回收池会保留已经退场的 div，直到下一条弹幕复用它。
+  function active(node) {
+    return node?.isConnected && (!node.matches(".bili-danmaku-x-dm") ||
+      node.classList.contains("bili-danmaku-x-show") || !node.closest(".bpx-player-row-dm-wrap"));
+  }
   function inspect(node, counts) {
-    if (!node.isConnected) return;
-    const text = node.textContent.trim();
+    if (!active(node)) {
+      counts.delete(node);
+      seen.delete(node);
+      reset(node);
+      return;
+    }
+    const text = content(node);
     // 播放器会回收同一 div，再写入完全相同的文字。
     const previous = seen.get(node);
     if (previous?.text === text && previous.child === node.firstChild) return;
@@ -55,27 +74,62 @@ export function mountPlayer(ctx, panel) {
     if (!text) return;
     const { muted, key } = matches.inspect(text);
     if (muted) return node.setAttribute("data-bc-muted", "");
-    if (!key || text.length > 512 || !config.get("deduplicate")) return;
+    if (!key || text.length > 512) return;
     entry.key = key;
+    const manual = forced.get(key);
+    if (!manual && (!config.get("deduplicate") || allowed.has(key))) return;
     const now = Date.now();
-    const hit = recent.get(key);
-    if (!hit || now < hit.time || now - hit.time >= 15000) {
+    const hit = manual || recent.get(key);
+    if (!manual && (!hit || now < hit.time || now - hit.time >= 15000)) {
       if (hit) recent.delete(key);
       if (recent.size >= RECENT_LIMIT) recent.delete(recent.keys().next().value);
       recent.set(key, { node: new WeakRef(node), count: 1, time: now });
       return;
     }
-    let first = hit.node.deref();
+    let first = hit.node?.deref();
     if (first !== node) {
       const prior = seen.get(first);
-      if (!first?.isConnected || prior?.key !== key || prior.text !== first.textContent.trim() || !first.matches(selector)) {
+      if (!active(first) || prior?.key !== key || prior.text !== content(first) || prior.child !== first.firstChild || !first.matches(selector)) {
         first = node;
         hit.node = new WeakRef(node);
       } else node.setAttribute("data-bc-muted", "");
     }
-    hit.count++;
+    if (!manual || manual.children.get(node) !== entry.child) hit.count++;
+    manual?.children.set(node, entry.child);
     counts.set(first, hit);
   }
+  function resolveHover() {
+    if (!current || ctx.signal.aborted || !config.get("quickBlock") || videoKey(player()) !== current) return;
+    const node = hoveredLine(engine);
+    const entry = seen.get(node);
+    if (!entry?.key || entry.text !== content(node) || node.hasAttribute("data-bc-muted")) return;
+    return { node, ...entry, folded: forced.has(entry.key) || node.hasAttribute("data-bc-count") };
+  }
+  function toggleFold({ node, key, folded }) {
+    recent.delete(key);
+    forced.delete(key);
+    if (folded) allowed.add(key);
+    else allowed.delete(key);
+    // 以鼠标指向的弹幕为首条，避免折叠后悬停目标消失。
+    const children = new WeakMap();
+    let count = 0;
+    for (const line of document.querySelectorAll(selector)) {
+      const entry = seen.get(line);
+      if (!active(line) || entry?.key !== key || entry.text !== content(line)) continue;
+      reset(line);
+      if (!folded) {
+        children.set(line, entry.child);
+        count++;
+        if (line !== node) line.setAttribute("data-bc-muted", "");
+      }
+    }
+    if (!folded) {
+      forced.set(key, { node: new WeakRef(node), count, children });
+      node.setAttribute("data-bc-count", "×" + count);
+    }
+  }
+  const hover = createHover(resolveHover, toggleFold, ({ text }) => block(current, text, true));
+
   function refreshEngine() {
     try { engine?.fresh?.(); } catch { /* 换源期间旧内核可能已经销毁 */ }
   }
@@ -113,6 +167,8 @@ export function mountPlayer(ctx, panel) {
     if (changed) {
       refreshEngine();
       const counts = new Map();
+      // 重扫时保留已离屏的累计数，避免再次计算仍在画面中的弹幕。
+      for (const hit of forced.values()) hit.node = null;
       document.querySelectorAll(selector).forEach(node => inspect(node, counts));
       commitCounts(counts);
     }
@@ -122,11 +178,12 @@ export function mountPlayer(ctx, panel) {
       manifest?.episodeId ? ".ogv_right--body" : ".ugc_right--area");
     if (host && manifest?.cid) {
       list ??= createList(block);
-      list.update(host, id, manifest.cid, engine?.manager?.dataBase?.dmArray);
+      list.update(host, id, manifest.cid, engine?.manager?.dataBase?.dmArray, matches.explicit);
     } else {
       list?.remove();
       list = null;
     }
+    hover.update();
     const more = document.querySelector(".bpx-player-dm-setting-left-more");
     if (more && more.previousElementSibling !== panel.node) more.before(panel.node);
     if (!more && anchor) panel.node.remove();
@@ -188,7 +245,10 @@ export function mountPlayer(ctx, panel) {
     if (ctx.signal.aborted || (!anchor && !engine && !player() && location.pathname.endsWith("/index.html"))) return;
     if (videoKey(player()) !== current) sync();
     const counts = new Map();
+    let checkHover = false;
     for (const record of records) {
+      if (record.type === "attributes" && !record.target.matches(".bpx-player-dm-tip,.bili-danmaku-x-dm")) continue;
+      checkHover = true;
       const parent = record.target.nodeType === 1 ? record.target : record.target.parentElement;
       const line = parent?.closest(selector);
       if (line) inspect(line, counts);
@@ -203,8 +263,9 @@ export function mountPlayer(ctx, panel) {
       }
     }
     commitCounts(counts);
+    if (checkHover) hover.update();
   });
-  observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+  observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   document.addEventListener("contextmenu", context, true);
   document.addEventListener("pointerdown", dismiss, true);
   document.addEventListener("keydown", dismiss, true);
@@ -215,6 +276,9 @@ export function mountPlayer(ctx, panel) {
     list?.remove();
     list = null;
     observer.disconnect();
+    hover.clear();
+    forced.clear();
+    allowed.clear();
     document.removeEventListener("contextmenu", context, true);
     document.removeEventListener("pointerdown", dismiss, true);
     document.removeEventListener("keydown", dismiss, true);

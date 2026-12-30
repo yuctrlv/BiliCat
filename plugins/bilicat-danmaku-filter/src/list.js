@@ -47,6 +47,7 @@ export function createList(block) {
   const body = card.querySelector(".bc-dm-body"), input = card.querySelector("input");
   const scroll = card.querySelector(".bc-dm-scroll"), canvas = scroll.firstElementChild;
   let id, cid, source, length, first, last, open = false, disposed = false;
+  let filter;
   let items = [], results = [], start = -1;
 
   function current() {
@@ -109,13 +110,14 @@ export function createList(block) {
   const events = ["click", "keydown", "keyup", "keypress", "pointerdown"];
   for (const type of events) card.addEventListener(type, stop);
   return {
-    update(host, key, part, data) {
+    update(host, key, part, data, matches) {
       if (card.parentNode !== host) host.prepend(card);
       const changed = id !== key || cid !== part;
       const array = Array.isArray(data) ? data : null;
-      if (!changed && source === array && length === array?.length && first === array?.[0] && last === array?.at(-1)) return;
+      if (!changed && filter === matches && source === array && length === array?.length && first === array?.[0] && last === array?.at(-1)) return;
       id = key;
       cid = part;
+      filter = matches;
       source = array;
       length = array?.length;
       first = array?.[0];
@@ -125,7 +127,7 @@ export function createList(block) {
       items = (array || []).filter(dm => {
         const oid = dm?.oid ?? dm?.modeInfo?.cid;
         return (oid == null || String(oid) === String(cid)) && typeof dm?.text === "string"
-          && dm.text.trim() && Number.isFinite(dm.stime) && dm.stime >= 0;
+          && dm.text.trim() && Number.isFinite(dm.stime) && dm.stime >= 0 && !matches(dm.text);
       }).sort((a, b) => a.stime - b.stime);
       search(changed);
     },

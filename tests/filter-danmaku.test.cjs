@@ -211,3 +211,127 @@ test("弹幕列表按需渲染，搜索后跳转并立即屏蔽原句，换 P �
   toggle(false);
   assert.equal(area.childElementCount, 0);
 });
+
+test("全半角问号与重复问号合并，保留其他符号、混合标点和普通问句", async t => {
+  const { line } = await setup(t);
+  const first = line("?");
+  for (let i = 0; i < 98; i++) line(["？", "???", "? ？"][i % 3]);
+  const others = ["!", "?!", "真的？", "★"].map(line);
+  line("★★★");
+  await flush();
+  assert.equal(first.dataset.bcCount, "×99");
+  assert.equal(others.at(-1).dataset.bcCount, "×2");
+  assert.ok(others.every(n => !n.hasAttribute("data-bc-muted")));
+  assert.equal(document.querySelectorAll("[data-bc-muted]").length, 99);
+});
+
+async function hover(node) {
+  node.classList.add("bili-danmaku-x-paused");
+  const tip = document.createElement("div");
+  tip.className = "bpx-player-dm-tip bpx-player-showB";
+  tip.innerHTML = '<div class="bpx-player-dm-tip-like-num">46</div><div class="bpx-player-dm-tip-copy"></div>';
+  document.body.append(tip);
+  await flush();
+  assert.equal(tip.querySelectorAll("button").length, 2);
+  return tip;
+}
+
+test("悬停强制折叠跨窗口累计，继续后放行，换 P 恢复自动合并", async t => {
+  let now = 1000, cid = 1;
+  t.mock.method(Date, "now", () => now);
+  const { line, ctx, toggle } = await setup(t);
+  window.biliPlayer.getManifest = () => ({ bvid: "BV123", cid });
+  const first = line("?");
+  await flush();
+  now += 16000;
+  const second = line("？");
+  const tip = await hover(first);
+  const fold = tip.querySelector("button");
+  assert.equal(fold.title, "折叠同类为 ×N");
+  fold.click();
+  assert.equal(first.dataset.bcCount, "×2");
+  assert.ok(second.hasAttribute("data-bc-muted"));
+  now += 16000;
+  line("???");
+  await flush();
+  assert.equal(first.dataset.bcCount, "×3");
+  assert.equal(fold.title, "取消折叠，继续显示");
+  fold.click();
+  line("?");
+  await flush();
+  assert.equal(document.querySelector("[data-bc-muted],[data-bc-count]"), null);
+  cid++;
+  document.querySelectorAll(".bili-danmaku-x-dm").forEach(n => n.remove());
+  const next = line("?");
+  line("?");
+  await flush();
+  assert.equal(next.dataset.bcCount, "×2");
+  next.classList.add("bili-danmaku-x-paused");
+  await flush();
+  const resume = tip.querySelector("button");
+  assert.equal(resume.title, "取消折叠，继续显示");
+  resume.click();
+  assert.equal(next.hasAttribute("data-bc-count"), false);
+  await ctx.config.set("quickBlock", false);
+  assert.equal(tip.querySelector("button"), null);
+  assert.equal(next.dataset.bcCount, "×2");
+  await ctx.config.set("quickBlock", true);
+  toggle(false);
+  assert.equal(tip.querySelector("button"), null);
+  assert.equal(next.hasAttribute("data-bc-count"), false);
+});
+
+test("悬停屏蔽原句立即更新列表和画面，不屏蔽包含问号的句子或其他分 P", async t => {
+  const { line, engine, ctx } = await setup(t);
+  let cid = 1;
+  window.biliPlayer.getManifest = () => ({ bvid: "BV123", cid });
+  const area = document.createElement("div");
+  area.className = "ugc_right--area";
+  document.body.append(area);
+  engine.manager = { dataBase: { dmArray: ["?", "真的?"].map(text => ({ text, stime: 1 })) } };
+  const node = line("?");
+  const tip = await hover(node);
+  area.querySelector("button").click();
+  tip.querySelectorAll("button")[1].click();
+  await flush();
+  assert.ok(node.hasAttribute("data-bc-muted"));
+  assert.equal(area.querySelectorAll(".bc-dm-row").length, 1);
+  assert.equal(engine.config.fn.filter({ text: "真的?" }), 0);
+  assert.equal(engine.config.fn.filter({ text: "?" }), 12);
+  cid++;
+  assert.equal(engine.config.fn.filter({ text: "?" }), 0);
+  assert.equal(Object.keys(ctx.config.get("videoWords")).length, 1);
+});
+
+test("首条退场后强制折叠接续计数，重扫不重复计数，隐藏悬浮条撤销旧操作", async t => {
+  const { line, ctx } = await setup(t, { deduplicate: false });
+  const wrap = document.createElement("div");
+  wrap.className = "bpx-player-row-dm-wrap";
+  document.body.append(wrap);
+  function show(text) {
+    const node = line(text);
+    node.classList.add("bili-danmaku-x-show");
+    wrap.append(node);
+    return node;
+  }
+  const first = show("测试");
+  show("测试！");
+  const tip = await hover(first);
+  tip.querySelector("button").click();
+  assert.equal(first.dataset.bcCount, "×2");
+  const stale = tip.querySelector(".bc-dm-block");
+  tip.classList.add("bpx-player-hide");
+  first.classList.remove("bili-danmaku-x-show", "bili-danmaku-x-paused");
+  await flush();
+  assert.equal(tip.querySelector("button"), null);
+  stale.click();
+  assert.deepEqual(ctx.config.get("videoWords"), {});
+  const next = show("测试");
+  await flush();
+  assert.equal(next.dataset.bcCount, "×3");
+  await ctx.config.set("bait", false);
+  assert.equal(wrap.querySelector("[data-bc-count]").dataset.bcCount, "×3");
+  assert.equal(wrap.querySelectorAll("[data-bc-muted]").length, 1);
+  await ctx.config.set("quickBlock", false);
+  assert.equal(wrap.querySelector("[data-bc-count],[data-bc-muted]"), null);
+});

@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Linq;
 using System.Threading.Tasks;
@@ -20,10 +21,91 @@ class BiliCatInstaller : Form {
     CheckBox launch;
     bool busy;
 
-    [STAThread] static void Main() {
+    static bool Portable { get { return Directory.Exists(Path.Combine(root, @"packages\core")); } }
+    const string owner = ".bilicat-client";
+
+    [STAThread] static int Main(string[] args) {
+        // 静默模式只接受明确指定的目录，不扫描、不结束进程、也不启动客户端。
+        if(args.Length>0 && args[0]=="--silent") {
+            try {
+                if((args.Length!=3 && args.Length!=4) || args[1]!="--app" ||
+                    (args.Length==4 && args[3]!="--uninstall")) return 2;
+                string target=Path.GetFullPath(args[2]);
+                if(Running(Path.Combine(target,client)).Length>0) throw new IOException("请先退出客户端");
+                Apply(target,args.Length==4).GetAwaiter().GetResult();
+                return 0;
+            } catch(Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         Application.Run(new BiliCatInstaller());
+        return 0;
+    }
+
+    static ZipArchive Payload() {
+        return new ZipArchive(typeof(BiliCatInstaller).Assembly.GetManifestResourceStream("BiliCat.runtime.zip"),
+            ZipArchiveMode.Read,false,Encoding.UTF8);
+    }
+
+    static string ReadText(string name) {
+        if(Portable) return File.ReadAllText(Path.Combine(root,name));
+        using(var archive=Payload())
+        using(var reader=new StreamReader(archive.GetEntry(name).Open())) return reader.ReadToEnd();
+    }
+
+    static Task<string> Install(string home,string target,bool remove) {
+        return Execute(Path.Combine(target,client),"\""+Path.Combine(home,@"scripts\install.js")+
+            "\" --app \""+target.TrimEnd('\\')+"\""+(remove?" --uninstall":""),true);
+    }
+
+    static async Task Apply(string target,bool remove) {
+        if(Portable) {
+            await Install(root,target,remove);
+            return;
+        }
+        string local=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if(String.IsNullOrEmpty(local) || !Path.IsPathRooted(local)) throw new IOException("找不到本地应用目录");
+        string home=Directory.CreateDirectory(Path.Combine(local,"BiliCat")).FullName;
+        string runtime=Path.Combine(home,"runtime");
+        string stage=Path.Combine(home,"stage-"+Guid.NewGuid());
+        string previous=Path.Combine(home,"previous-"+Guid.NewGuid());
+        string profile=Environment.GetEnvironmentVariable("BILILOADER_PROFILE") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"BiliLoader");
+        if((Path.GetFullPath(profile)+"\\").StartsWith(runtime+"\\",StringComparison.OrdinalIgnoreCase))
+            throw new IOException("个人配置目录不能位于运行目录中");
+        using(var gate=new FileStream(Path.Combine(home,"install.lock"),FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose)) {
+            bool exists=Directory.Exists(runtime);
+            bool owned=exists && (File.GetAttributes(runtime)&FileAttributes.ReparsePoint)==0 &&
+                File.Exists(Path.Combine(runtime,owner)) &&
+                String.Equals(File.ReadAllText(Path.Combine(runtime,owner)),target,StringComparison.OrdinalIgnoreCase);
+            if(exists && !owned && !remove) throw new IOException("运行目录已被占用，请检查 "+runtime);
+            try {
+                // 卸载也使用本次下载的脚本，即使原运行目录缺失也可以还原。
+                using(var archive=Payload()) archive.ExtractToDirectory(stage);
+                if(remove) {
+                    await Install(stage,target,true);
+                    if(owned) Directory.Delete(runtime,true);
+                    return;
+                }
+                File.WriteAllText(Path.Combine(stage,owner),target);
+                if(owned) Directory.Move(runtime,previous);
+                bool moved=false;
+                try {
+                    Directory.Move(stage,runtime);
+                    moved=true;
+                    // inject.js 根据自身路径写入绝对路径，必须在最终目录执行。
+                    await Install(runtime,target,false);
+                } catch {
+                    if(moved) Directory.Move(runtime,stage);
+                    if(owned) Directory.Move(previous,runtime);
+                    throw;
+                }
+                if(owned) Directory.Delete(previous,true);
+            } finally {
+                if(Directory.Exists(stage)) Directory.Delete(stage,true);
+            }
+        }
     }
 
     Label Caption(string value, int x, int y, int width) {
@@ -58,7 +140,7 @@ class BiliCatInstaller : Form {
         heading.Font=new Font(Font.FontFamily,16,FontStyle.Bold);
         heading.BackColor=BackColor;
         try {
-            var pkg=new JavaScriptSerializer().DeserializeObject(File.ReadAllText(Path.Combine(root,"package.json"))) as System.Collections.Generic.Dictionary<string,object>;
+            var pkg=new JavaScriptSerializer().DeserializeObject(ReadText("package.json")) as System.Collections.Generic.Dictionary<string,object>;
             Caption("v"+pkg["version"],407,20,153).BackColor=BackColor;
         } catch { Caption("缺少发行文件",410,20,140); }
         pathLabel=Caption("",40,78,397);
@@ -106,17 +188,18 @@ class BiliCatInstaller : Form {
         busy=true;
         browse.Enabled=false;
         try {
+            string command="& {\n"+ReadText("scripts/setup.ps1")+"\n} -Locate";
             string found=await Execute(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(root,@"scripts\setup.ps1")+"\" -Locate",false);
+                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(command)),false);
             if(found.Length!=0 && File.Exists(Path.Combine(found,client))) folder=found;
-            log.Text="卸载会保留个人配置，请保留完整发行目录。";
+            log.Text=Portable?"请保留完整发行目录。卸载会保留个人配置。":"安装后可移走安装器，卸载会保留个人配置。";
         } catch(Exception e) { log.Text=e.Message; }
         finally { busy=false; browse.Enabled=true; Inspect(); }
     }
 
-    Process[] Running() {
+    static Process[] Running(string exe) {
         return Process.GetProcessesByName("哔哩哔哩").Where(p=>{
-            try { return String.Equals(p.MainModule.FileName,Exe,StringComparison.OrdinalIgnoreCase); }
+            try { return String.Equals(p.MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase); }
             catch { return false; }
         }).ToArray();
     }
@@ -138,13 +221,13 @@ class BiliCatInstaller : Form {
         if(folder.Length==0 || !File.Exists(Exe)) return;
         try {
             bool injected=Installed(Path.Combine(folder,@"resources\app.asar"));
-            state.Text=(injected?"已安装 BiliCat":"原版客户端")+"     ·     "+(Running().Length>0?"正在运行":"未运行");
+            state.Text=(injected?"已安装 BiliCat":"原版客户端")+"     ·     "+(Running(Exe).Length>0?"正在运行":"未运行");
             install.Enabled=true;
             restore.Enabled=injected;
         } catch(Exception e) { state.Text="未找到可用客户端 · "+e.Message; }
     }
 
-    async Task<string> Execute(string exe,string args,bool electron) {
+    static async Task<string> Execute(string exe,string args,bool electron) {
         var info=new ProcessStartInfo(exe,args) { WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true,
             RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8 };
         if(electron) {
@@ -165,7 +248,7 @@ class BiliCatInstaller : Form {
         busy=true;
         browse.Enabled=restore.Enabled=install.Enabled=false;
         try {
-            var running=Running();
+            var running=Running(Exe);
             if(running.Length>0 && MessageBox.Show("请先保存工作。要结束该目录的哔哩哔哩进程并继续吗？",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
             log.Text="正在处理，请稍候…";
             await Task.Run(()=>{
@@ -174,8 +257,8 @@ class BiliCatInstaller : Form {
                     if(!p.WaitForExit(8000)) throw new Exception("请先完全退出客户端");
                 }
             });
-            if(Running().Length>0) throw new Exception("客户端仍在运行");
-            await Execute(Exe,"\""+Path.Combine(root,@"scripts\install.js")+"\" --app \""+folder.TrimEnd('\\')+"\""+(remove?" --uninstall":""),true);
+            if(Running(Exe).Length>0) throw new Exception("客户端仍在运行");
+            await Task.Run(()=>Apply(folder,remove));
             log.Text=remove?"已还原原版，个人配置已保留":"安装成功";
             if(!remove && launch.Checked) Process.Start(new ProcessStartInfo(Exe){ WorkingDirectory=folder });
         } catch(Exception e) { log.Text=e.Message; MessageBox.Show(e.Message,Text); }

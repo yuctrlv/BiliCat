@@ -7,10 +7,11 @@ const path = require("node:path");
 const { root } = require("./helpers.cjs");
 const { inject, uninstall, readArchive } = require("../scripts/inject.js");
 
+const installer = process.env.BILICAT_TEST_INSTALLER || path.resolve(__dirname, "../BiliCat安装器.exe");
 const digest = data => createHash("sha256").update(data).digest("hex");
 
 function client() {
-  const dir = fs.mkdtempSync(path.join(root, "client-"));
+  const dir = fs.mkdtempSync(path.join(root, "模拟 客户端-"));
   const resources = path.join(dir, "resources");
   fs.mkdirSync(resources);
   const archive = path.join(resources, "app.asar");
@@ -145,8 +146,7 @@ if (process.platform === "win32") test("Windows 向导可取消，仅关闭目�
 });
 
 test("图形安装器含窗口图标，能识别模拟客户端安装与还原状态", { skip: process.platform !== "win32" }, () => {
-  const exe = path.resolve(__dirname, "../BiliCat安装器.exe");
-  assert.ok(fs.statSync(exe).size < 100000);
+  const exe = installer;
   const { resources, archive } = client();
   const inspect = () => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", [
     "$ErrorActionPreference='Stop'",
@@ -160,6 +160,96 @@ test("图形安装器含窗口图标，能识别模拟客户端安装与还原�
   assert.equal(inspect(), "True");
   uninstall(resources);
   assert.equal(inspect(), "False");
+});
+
+function isolatedInstaller(portable = false) {
+  const fixture = client();
+  const { dir, bundle } = fixture;
+  const download = portable ? bundle : fs.mkdtempSync(path.join(root, "单文件 下载-"));
+  const exe = path.join(download, "BiliCat安装器.exe");
+  fs.copyFileSync(installer, exe);
+  // 老版不识别静默参数，禁止在缺少资源的情况下执行。
+  assert.ok(fs.readFileSync(exe).includes(Buffer.from("BiliCat.runtime.zip")));
+  fs.copyFileSync(process.execPath, path.join(dir, "哔哩哔哩.exe"));
+  const local = path.join(root, "本地 数据-" + path.basename(dir));
+  const profile = path.join(local, "个人 配置");
+  const runtime = path.join(local, "BiliCat", "runtime");
+  fs.mkdirSync(profile, { recursive: true });
+  const run = (...args) => execFileSync(exe, ["--silent", "--app", dir, ...args], {
+    cwd: download, windowsHide: true, timeout: 30000, stdio: "pipe",
+    env: { ...process.env, LOCALAPPDATA: local, BILILOADER_PROFILE: profile },
+  });
+  return { ...fixture, download, profile, runtime, run };
+}
+
+const windows = { skip: process.platform !== "win32" };
+test("单个 EXE 安装到固定路径，升级清理废弃插件，卸载逐字节还原并保留用户数据", windows, async () => {
+  const { stageRuntime } = await import("../scripts/pack-release.mjs");
+  const { archive, checksum, original, resources, download, runtime, profile, run } = isolatedInstaller();
+  const format = "\uFEFF" + digest(original) + "\r\n";
+  fs.writeFileSync(checksum, format);
+  fs.writeFileSync(path.join(profile, "config.json"), '{"enabled":false}');
+  const expected = fs.mkdtempSync(path.join(root, "expected-"));
+  stageRuntime(expected);
+  const files = folder => fs.readdirSync(folder, { recursive: true }).filter(name =>
+    fs.statSync(path.join(folder, name)).isFile() && name !== ".bilicat-client").sort();
+  function verify() {
+    assert.deepEqual(fs.readdirSync(download), ["BiliCat安装器.exe"]);
+    const entry = readArchive(archive).index.toString();
+    assert.ok(entry.includes(JSON.stringify(path.join(runtime, "packages/core").replaceAll("\\", "/"))));
+    assert.deepEqual(files(runtime), files(expected));
+    for (const name of files(expected)) {
+      assert.equal(digest(fs.readFileSync(path.join(runtime, name))), digest(fs.readFileSync(path.join(expected, name))), name);
+    }
+  }
+  run();
+  verify();
+  fs.writeFileSync(path.join(runtime, "packages/core/src/entry.js"), "old");
+  for (const id of ["theme-fix", "bilicat-clean-feed"]) {
+    for (const home of [runtime, profile]) {
+      const plugin = path.join(home, "plugins", id);
+      fs.mkdirSync(plugin, { recursive: true });
+      fs.writeFileSync(path.join(plugin, "manifest.json"), id);
+    }
+  }
+  run();
+  verify();
+  run("--uninstall");
+  assert.deepEqual(fs.readFileSync(archive), original);
+  assert.deepEqual(fs.readFileSync(checksum), Buffer.from(format));
+  assert.deepEqual(fs.readdirSync(resources).sort(), ["app-asar.sha256", "app.asar"]);
+  assert.deepEqual(fs.readdirSync(path.dirname(runtime)), []);
+  assert.equal(fs.readFileSync(path.join(profile, "config.json"), "utf8"), '{"enabled":false}');
+  for (const id of ["theme-fix", "bilicat-clean-feed"]) {
+    assert.equal(fs.readFileSync(path.join(profile, "plugins", id, "manifest.json"), "utf8"), id);
+  }
+});
+
+test("单文件升级注入失败恢复旧运行目录，运行文件丢失仍可独立卸载", windows, () => {
+  const { runtime, run, archive, original } = isolatedInstaller();
+  run();
+  const patched = fs.readFileSync(archive);
+  const backup = archive + ".original";
+  fs.writeFileSync(path.join(runtime, "old.txt"), "old");
+  fs.renameSync(backup, backup + ".held");
+  assert.throws(() => run(), { status: 1 });
+  assert.equal(fs.readFileSync(path.join(runtime, "old.txt"), "utf8"), "old");
+  assert.deepEqual(fs.readFileSync(archive), patched);
+  fs.renameSync(backup + ".held", backup);
+  fs.renameSync(runtime, runtime + ".held");
+  run("--uninstall");
+  assert.deepEqual(fs.readFileSync(archive), original);
+  assert.ok(!fs.existsSync(runtime));
+});
+
+test("便携 EXE 直接使用相邻核心，卸载保留便携文件", windows, () => {
+  const { run, archive, original, runtime, bundle } = isolatedInstaller(true);
+  run();
+  assert.ok(readArchive(archive).index.toString().includes(JSON.stringify(path.join(bundle, "packages/core").replaceAll("\\", "/"))));
+  assert.ok(!fs.existsSync(runtime));
+  run("--uninstall");
+  assert.deepEqual(fs.readFileSync(archive), original);
+  assert.ok(fs.existsSync(path.join(bundle, "packages/core/src/entry.js")));
 });
 
 test("覆盖升级移出旧内置插件，保留自定义文件、用户插件和迁移配置", () => {
@@ -270,26 +360,32 @@ test("发布摘要无法替换时旧包与旧摘要保持一致，重试发布�
   const out = fs.mkdtempSync(path.join(root, "release-"));
   const name = "BiliLoader-v1.0.0.zip";
   const archive = path.join(out, name);
+  const exe = path.join(out, "BiliCat安装器.exe");
+  fs.writeFileSync(exe, "old exe");
   const sums = path.join(out, "SHA256SUMS.txt");
   fs.writeFileSync(archive, "old");
   fs.writeFileSync(sums, "old digest");
   const stage = () => {
     const file = path.join(fs.mkdtempSync(path.join(out, "stage-")), name);
     fs.writeFileSync(file, "new");
-    return file;
+    const binary = path.join(path.dirname(file), path.basename(exe));
+    fs.writeFileSync(binary, "new exe");
+    return [file, out, binary];
   };
   const rename = fs.renameSync;
   const lock = t.mock.method(fs, "renameSync", (from, to) => {
     if (to === sums) throw Error("只读");
     rename(from, to);
   });
-  assert.throws(() => publishArchive(stage(), out), /只读/);
+  assert.throws(() => publishArchive(...stage()), /只读/);
+  assert.equal(fs.readFileSync(exe, "utf8"), "old exe");
   assert.equal(fs.readFileSync(archive, "utf8"), "old");
   assert.equal(fs.readFileSync(sums, "utf8"), "old digest");
   lock.mock.restore();
-  publishArchive(stage(), out);
+  publishArchive(...stage());
   assert.equal(fs.readFileSync(archive, "utf8"), "new");
-  assert.equal(fs.readFileSync(sums, "utf8"), digest("new") + "  " + name + "\n");
+  assert.equal(fs.readFileSync(exe, "utf8"), "new exe");
+  assert.equal(fs.readFileSync(sums, "utf8"), digest("new") + "  " + name + "\n" + digest("new exe") + "  " + path.basename(exe) + "\n");
   assert.ok(!fs.readdirSync(out).some(file => file.startsWith(".previous-")));
 });
 

@@ -68,7 +68,7 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      - name: Pack and verify release archive
+      - name: Build and verify installer and portable archive
         shell: pwsh
         env:
           TAG: ${{ steps.meta.outputs.tag }}
@@ -76,8 +76,11 @@ jobs:
           node scripts/pack-release.mjs --tag "$env:TAG"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $name = "BiliLoader-$env:TAG.zip"
-          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ((Get-Content dist/SHA256SUMS.txt -Raw).Trim() -cne "$hash  $name") { throw "Checksum mismatch" }
+          $expected = foreach ($asset in $name, "BiliCat安装器.exe") {
+            $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $asset"
+          }
+          if (((Get-Content dist/SHA256SUMS.txt) -join "`n") -cne ($expected -join "`n")) { throw "Checksum mismatch" }
           7z t "dist/$name"
 
       - name: Publish GitHub Release
@@ -89,7 +92,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          files=("dist/BiliLoader-${TAG}.zip" dist/SHA256SUMS.txt)
+          files=("dist/BiliLoader-${TAG}.zip" "dist/BiliCat安装器.exe" dist/SHA256SUMS.txt)
           if release=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.immutable // false' 2>gh-error.log); then
             if [[ "$release" == true ]]; then
               echo "::notice::Release $TAG is immutable. Keeping its published assets."

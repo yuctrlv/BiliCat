@@ -36,15 +36,16 @@
 
 ## 快速安装
 
-1. 前往 **[Releases](https://github.com/yuctrlv/BiliCat/releases/latest)** 下载最新版 `BiliLoader-v*.zip`，并**完整解压**到固定目录（使用期间请保留该目录）。
-2. 双击运行目录中的 **`BiliCat安装器.exe`**（若未自动识别到客户端，先打开一下哔哩哔哩再切回安装器即可自动识别，或点击「浏览…」手动选择目录）。
-3. 点击 **「一键安装 / 更新」**，完成后会自动启动哔哩哔哩。
+1. 在 **[Releases](https://github.com/yuctrlv/BiliCat/releases/latest)** 下载 **`BiliCat安装器.exe`**，双击运行，无需下载或解压 ZIP。
+2. 点击 **「一键安装 / 更新」**。如果未找到客户端，可点击「浏览…」选择安装目录。按提示关闭客户端，也可以取消勾选「安装后立即启动哔哩哔哩」。
+3. 升级时运行新版安装器，卸载时点击 **「一键卸载还原」**。单文件模式会将运行文件放在 `%LOCALAPPDATA%\BiliCat\runtime`，安装后可移走 EXE。卸载会清理运行文件，保留 `%APPDATA%\BiliLoader` 中的个人配置。
+
+**便携版**也可下载 `BiliLoader-v*.zip`，完整解压后运行其中的安装器。检测到同级 `packages/core` 时会直接使用该目录，请保留整个解压目录。
 
 <details>
-<summary>无损卸载与命令行方式</summary>
+<summary>便携版命令行安装与卸载</summary>
 
-- **无损卸载**：打开 `BiliCat安装器.exe`，点击 **「一键卸载还原」**。安装器核对备份后恢复原版 `app.asar`，并更新已有的校验文件，个人配置保存在 `%APPDATA%\BiliLoader` 中不会丢失。
-- **命令行安装 / 卸载**：也可直接运行根目录的 `setup.cmd` 或 `uninstall.cmd`（支持直接拖入 `哔哩哔哩.exe` 或安装目录）。
+运行解压目录中的 `setup.cmd` 或 `uninstall.cmd`（支持直接拖入 `哔哩哔哩.exe` 或安装目录）。
 
 </details>
 
@@ -100,7 +101,7 @@ node scripts/pack-release.mjs --check-only
 # 重新编译 Windows 图形安装器（BiliCat安装器.exe）
 powershell -ExecutionPolicy Bypass -File scripts/build-installer.ps1
 
-# 构建发布压缩包（输出至 dist/）
+# 构建单文件安装器、便携 ZIP 和 SHA256SUMS.txt（输出至 dist/）
 node scripts/pack-release.mjs
 ```
 

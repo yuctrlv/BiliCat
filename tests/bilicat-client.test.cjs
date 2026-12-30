@@ -506,7 +506,13 @@ test("停用字体后，迟到的字体读取不会覆盖系统默认字体", as
   assert.equal(document.adoptedStyleSheets.length, 0);
   await ctx.config.set("font-file", "font-new.woff2");
   await flush();
-  assert.match(document.adoptedStyleSheets[0].css, /@font-face.*data:font\/woff2;base64,YWJj/);
+  const [face] = document.adoptedStyleSheets;
+  assert.match(face.css, /@font-face.*data:font\/woff2;base64,YWJj/s);
+  await ctx.config.set("font-video", false);
+  assert.deepEqual(document.adoptedStyleSheets, [face]);
+  await ctx.config.set("font-video", true);
+  assert.equal(document.adoptedStyleSheets[0], face);
+  assert.equal(document.adoptedStyleSheets.length, 2);
   ctx.dispose();
   assert.equal(document.adoptedStyleSheets.length, 0);
 });
@@ -1453,4 +1459,61 @@ test("满级经验缺失时避免将损坏数字显示在账号卡", async () =>
   for (const exp of [undefined, -1, "100", NaN]) {
     assert.throws(() => progress({ current_level: 6, current_exp: exp }));
   }
+});
+
+// linkedom 不计算级联，用 CSSOM 解析实际注入的规则并匹配页面节点。
+function matchingStyles(node, property, hover = false) {
+  const style = document.createElement("style");
+  style.textContent = [...document.querySelectorAll("style")].map(s => s.textContent)
+    .concat(document.adoptedStyleSheets.map(s => s.css)).join("\n");
+  return [...style.sheet.cssRules].filter(rule => rule.selectorText && rule.style[property]
+    && node.matches(rule.selectorText.replaceAll(":hover", hover ? ".settings-item" : ".never-hover")));
+}
+
+test("底栏投稿、消息与三个快捷入口在深浅主题共享前景色和悬停色", async t => {
+  const ctx = await client(t, '<ul class="app_sidebar--settings"><li class="settings-item" title="投稿"><svg></svg></li>' +
+    '<li class="settings-item message"><svg></svg></li><li class="settings-item" title="设置"><a class="router-link"><svg></svg></a></li></ul>',
+    { "sidebar-icon-pack": "bilicat", "sidebar-quick-links": ["history","watch-later","favorite"], "ui-accent": "mint" });
+  (await import("../plugins/bilicat-icon-studio/src/sidebar.js")).mountSidebar(ctx, () => {});
+  for (const dark of [true, false]) {
+    document.documentElement.classList.toggle("bili_dark", dark);
+    await flush();
+    const icons = document.querySelectorAll("li:not([title=设置]) .bc-custom-icon-slot > svg");
+    assert.equal(icons.length, 5);
+    const router = document.querySelector(".router-link");
+    const gear = router.querySelector(".bc-custom-icon-slot > svg");
+    assert.equal(matchingStyles(gear, "color").at(-1).style.color, "var(--text1)");
+    router.classList.add("router-link-active");
+    assert.equal(matchingStyles(gear, "color").at(-1).style.color, "#17AF90");
+    router.classList.remove("router-link-active");
+    for (const svg of icons) {
+      for (const hover of [false, true]) {
+        const colors = matchingStyles(svg, "color", hover).map(r => r.style.color);
+        assert.equal(colors.at(-1), hover ? "#17AF90" : "var(--text1)");
+      }
+    }
+  }
+});
+
+test("切换视频字体时保留设置标签和标题字重规则，保护图标和弹幕并阻断祖先字体继承", async t => {
+  const ctx = await client(t, `<div id="app"><div class="header_slot"><span class="vui_tabs--nav-text">插件中心</span></div>
+    <h5>标题</h5><h6>标题</h6><b>粗体</b><i>说明</i><dt>名称</dt><dd>值</dd><custom-label>文字</custom-label>
+    <div class="bili-video-card"><a><h3 class="bili-video-card__info--tit">视频</h3></a><span>01:41</span></div>
+    <div class="bpx-player-container"><button>播放</button><div class="b-danmaku"><span>弹幕</span></div></div>
+    <i class="x bili-icon-play"><span></span></i><i class="iconfont"></i><span class="bpx-player-icon"></span></div>`,
+    { "font-name": "MiSans" });
+  location.pathname = "/index.html";
+  (await import("../plugins/bilicat-icon-studio/src/font.js")).mountFont(ctx);
+  const applied = node => matchingStyles(node, "font-family").some(r => r.style.getPropertyPriority("font-family") === "important");
+  for (const enabled of [true, false, true]) {
+    await ctx.config.set("font-video", enabled);
+    for (const node of document.querySelectorAll(".vui_tabs--nav-text,h5,h6,b,i:not([class]),dt,dd,custom-label")) assert.ok(applied(node), node.outerHTML);
+    for (const node of document.querySelectorAll(".iconfont,.bpx-player-icon,.x,.x span,.b-danmaku,.b-danmaku span")) assert.ok(!applied(node), node.outerHTML);
+    for (const node of document.querySelectorAll("h3,.bili-video-card span,button")) {
+      assert.equal(applied(node), enabled, node.outerHTML);
+      if (!enabled) for (let p = node.parentElement; p; p = p.parentElement) assert.ok(!applied(p), p.localName);
+    }
+  }
+  await ctx.config.set("font-name", "");
+  assert.equal(document.adoptedStyleSheets.length, 0);
 });

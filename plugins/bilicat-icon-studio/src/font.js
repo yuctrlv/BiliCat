@@ -1,26 +1,74 @@
+const video = [
+  ".bili-video-card", ".bili-video-card__wrap", ".bili-bangumi-card", ".bili-live-card",
+  ".app_home--video-item", ".favorite_video_card",
+  ".video-card", ".video-episode-card", ".video-pages-card", ".bpx-player-container",
+  ".app_player", ".app_ugc--page", ".app_ogv--area", ".app_sections--area",
+];
+const danmaku = [".b-danmaku", ".b-danmaku-wrap", ".bpx-player-dm-wrap", ".bpx-player-row-dm-wrap"];
+const icons = [
+  "svg", "bili-icon", "bpx-player-icon", '[class*="iconfont" i]', '[class*="bili-icon"]',
+  '[class*="bpx-player-icon"]', '[style*="iconfont" i]',
+];
+
+function fontStyle(family, includeVideo, uploaded) {
+  const native = (includeVideo ? danmaku : [...danmaku, ...video]).join(",");
+  // 只排除子树仍会继承父级字体。保留沿途祖先的原始规则，其他分支照常覆盖。
+  const skip = [...icons, native].join(",");
+  // #app 提供高于客户端 html[data-font] ... !important 的优先级，* 同时匹配弹层和评论 Shadow DOM。
+  return `:is(#app,*):not(:is(${skip}), :is(${skip}) *, :has(${native})) {
+    font-family: "${family}", system-ui, sans-serif !important;
+    ${uploaded ? "font-synthesis-weight: none;" : ""}
+  }`;
+}
+
 export function mountFont(ctx) {
-  let clear, generation = 0;
+  let clearFace, clearStyle, generation = 0;
+  let family;
+  function apply() {
+    clearStyle?.();
+    clearStyle = null;
+    const includeVideo = ctx.config.get("font-video") !== false;
+    if (!family || (!includeVideo && location.pathname.endsWith("/player.html"))) return;
+    clearStyle = window.BiliComponents.applyClientStyles(fontStyle(family, includeVideo, !!clearFace));
+  }
+  function reset() {
+    generation++;
+    family = null;
+    clearStyle?.();
+    clearFace?.();
+    clearStyle = clearFace = null;
+  }
   async function update() {
-    const token = ++generation;
-    clear?.();
-    clear = null;
+    reset();
+    const token = generation;
     const file = ctx.config.get("font-file");
-    let family = ctx.config.get("font-name");
-    let face = "";
     if (file) {
       const data = await ctx.ipc.invoke("readFont");
       if (!data || generation !== token) return;
       family = "BiliCat Local";
       const type = file.endsWith(".woff2") ? "woff2" : file.endsWith(".otf") ? "otf" : "ttf";
-      face = `@font-face { font-family: "${family}"; src: url("data:font/${type};base64,${data}"); font-display: swap; }`;
+      // 单字重文件在各档位沿用原始笔画，可变字体仍可使用自身的字重轴。
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`@font-face {
+        font-family: "${family}"; font-weight: 100 900; font-display: swap;
+        src: url("data:font/${type};base64,${data}");
+      }`);
+      // 在文档注册一次，切换视频范围时无需重新解析字体文件。
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      clearFace = () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet); };
+    } else {
+      const name = ctx.config.get("font-name");
+      if (typeof name !== "string" || !/^[\p{L}\p{N}\p{M} ._-]{1,100}$/u.test(name)) return;
+      family = name;
     }
-    if (!family || typeof family !== "string" || !/^[\p{L}\p{N}\p{M} ._-]{1,100}$/u.test(family)) return;
-    clear = window.BiliComponents.applyClientStyles(`${face}
-      :is(html,body,button,input,textarea,select,div,p,a,span,li,label,h1,h2,h3,h4,strong,small,em,section,article,header,nav):not([class*="iconfont"],[class^="bili-icon"],[class*="bpx-player-icon"]) { font-family: "${family}", system-ui, sans-serif !important; }`);
+    apply();
   }
   const sync = () => update().catch(error => console.warn("[BiliCat] 读取字体失败", error));
-  ctx.onDispose(ctx.config.onChange(key => { if (key === "font-file" || key === "font-name") sync(); }));
-  ctx.onDispose(() => { generation++; clear?.(); });
+  ctx.onDispose(ctx.config.onChange(key => {
+    if (key === "font-video") apply();
+    if (key === "font-file" || key === "font-name") sync();
+  }));
+  ctx.onDispose(reset);
   sync();
 }
 

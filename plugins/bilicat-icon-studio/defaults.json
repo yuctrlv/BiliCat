@@ -1,6 +1,7 @@
 {
   "font-name": "",
   "font-file": "",
+  "font-video": true,
   "cat-decorations": true,
   "splash-mode": "default",
   "splash-image-path": "",

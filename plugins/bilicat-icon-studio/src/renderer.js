@@ -164,6 +164,10 @@ export function onSettingsPageLoaded(view, ctx) {
       dropdown("header-search-style", "顶栏搜索栏布局", searchStyles),
       dropdown("home-layout", "主页视频排列方式", homeLayouts),
       fontControls(ctx, button, report),
+      view.bind(config, "font-video", Checkbox, {
+        label: "自定义字体应用到视频卡片与播放页",
+        description: "关闭时视频区使用客户端原字体，弹幕始终保留原字体。",
+      }),
     ],
   });
   view.createSettingsItem({

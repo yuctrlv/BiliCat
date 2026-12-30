@@ -172,7 +172,7 @@ test("插件图标和配色跨配置重载保留，非法来源不落盘，重�
 function sharedTheme(data) {
   // 主题包只分享外观，不覆盖接收方的本地资源与页面操作偏好。
   const { "splash-image-path": splash, "splash-mode": mode, "bg-image-path": local, "font-file": font,
-    "font-name": name, "sidebar-page-actions": pageActions, ...shared } = data;
+    "font-name": name, "font-video": video, "sidebar-page-actions": pageActions, ...shared } = data;
   return shared;
 }
 
@@ -197,7 +197,7 @@ test("主题包往返保留搭配，拒绝未知字段、未知入口和伪装�
   assert.deepEqual(await importTheme(JSON.stringify({ version: 2, ...v2 })), v2);
   const legacy = Object.fromEntries(Object.entries(v2).filter(([key]) => !key.startsWith("ui-") && key !== "beautify-native-settings"));
   assert.deepEqual(await importTheme(JSON.stringify({ version: 1, ...legacy })), legacy);
-  for (const invalid of [{ "font-file": "../font.ttf" }, { "splash-image-path": "../x" }, { version: 5 }, { version: 2 }, { "bg-image-path": "../file" },
+  for (const invalid of [{ "font-video": false }, { "font-file": "../font.ttf" }, { "splash-image-path": "../x" }, { version: 5 }, { version: 2 }, { "bg-image-path": "../file" },
     { "bg-preset": "url(x)" }, { "bg-scope": "all" }, { "bg-opacity": "45" }, { "bg-opacity": 0 },
     { "bg-blur": ["soft"] }, { "cat-decorations": 1 },
     { "sidebar-page-actions": false }, { "sidebar-quick-links": ["unknown"] }, { "sidebar-quick-links": ["history", "history"] },
@@ -524,12 +524,19 @@ test("快捷入口随扩展加载合并到隐藏按钮下方，退出后回退�
   studio.onSettingsPageLoaded(view.forPlugin(icons.signal, "bilicat-icon-studio"), ctx);
   const sections = view.filteredItems();
   assert.deepEqual(sections.map(item => item.name), ["界面美化", "壁纸与开屏", "主页与顶栏", "图标与品牌", "侧边栏"]);
-  for (const [query, name] of [["home-layout", "主页与顶栏"], ["sidebar-icon-pack", "图标与品牌"],
+  for (const [query, name] of [["home-layout", "主页与顶栏"], ["font-video", "主页与顶栏"], ["sidebar-icon-pack", "图标与品牌"],
     ["bg-scope", "壁纸与开屏"], ["splash-mode", "壁纸与开屏"]]) {
     view._catalogState.query = query;
     assert.deepEqual(view.filteredItems().map(item => item.name), [name]);
   }
   view._catalogState.query = "";
+  const videoFont = sections.find(item => item.name === "主页与顶栏").children.at(-1);
+  const videoToggle = () => renderSetting(videoFont).children[1].props;
+  assert.equal(videoToggle()["aria-checked"], true);
+  await videoToggle().onClick();
+  assert.equal(ctx.config.get("font-video"), false);
+  assert.equal(videoToggle()["aria-checked"], false);
+  ctx.config.set.mock.resetCalls();
   function sidebar() {
     const groups = view.filteredItems().filter(item => item.name === "侧边栏");
     assert.equal(groups.length, 1);

@@ -144,12 +144,16 @@ export function mountSidebar(ctx, open) {
   }
 
   function refresh() {
+    const actions = '.app_sidebar--settings > .settings-item:is([title="投稿"],.message,.bc-mine-link,[data-fold-key="settings"],[title="设置"])';
     const css = baseStyle + `
-      .app_sidebar--settings > .bc-mine-link { color: var(--text2); border-radius: 8px; }
-      .app_sidebar--settings > .bc-mine-link:is(:hover,[aria-current="page"]) {
-        color: ${accentColor(ctx.config)}; background: ${accentColor(ctx.config)}1A;
+      ${actions} { border-radius: 8px; }
+      ${actions} svg:not(.msg-num *, .msg-dot *, .b_text *) {
+        color: var(--text1); opacity: 1; transition: none;
       }
-      .app_sidebar--settings > .bc-mine-link .bc-custom-icon-slot > svg { color: inherit; transition: none; }
+      ${actions}:is(:hover,[aria-current="page"]) { background: ${accentColor(ctx.config)}1A; }
+      ${actions}:is(:hover,[aria-current="page"],.active,.is-active,:has(.router-link-active)) svg:not(.msg-num *, .msg-dot *, .b_text *) {
+        color: ${accentColor(ctx.config)};
+      }
       .bc-shortcut:not(.bc-mine-link), .bc-icon-replaced:is(.active, .is-active, :hover) .bc-custom-icon-slot,
       .bc-icon-replaced .router-link-active .bc-custom-icon-slot { color: ${accentColor(ctx.config)}; }
     `;

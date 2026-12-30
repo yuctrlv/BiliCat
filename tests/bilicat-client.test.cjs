@@ -313,6 +313,57 @@ test("插件中心停用后新窗口保留原生悬浮组，重新启用和停�
   assert.equal(native.outerHTML, original);
 });
 
+test("首页先收紧头像和工具间距，窗口变高、关闭或卸载后恢复原样", async t => {
+  const resizeEvent = new Event("resize");
+  const { ctx, native, side, resize, action } = await pageActionsFixture(t);
+  const settings = side.querySelector(".app_sidebar--settings");
+  const avatar = settings.firstElementChild;
+  avatar.classList.add("pb_xs");
+  avatar.style.color = "red";
+  settings.insertAdjacentHTML("beforeend", '<li class="settings-item"></li>'.repeat(7));
+  const original = settings.outerHTML;
+  const top = document.createElement("button");
+  top.title = "回到顶部";
+  native.append(top);
+  await flush();
+  // linkedom 没有排版引擎，用实际匹配的样式还原底部对齐的工具列表。
+  const rules = [...document.head.querySelectorAll("style")].flatMap(s => [...s.sheet.cssRules])
+    .filter(rule => rule.selectorText?.includes("app_sidebar--settings"));
+  const gap = (node, property, fallback) => {
+    const rule = rules.find(r => r.style[property] && node.matches(r.selectorText));
+    return rule ? parseFloat(rule.style[property]) : fallback;
+  };
+  let start = 446.5; // 三行结束于 464，头像至少要下移 31.5px。
+  const measure = () => {
+    resize(start);
+    avatar.getBoundingClientRect = () => ({
+      width: 32, height: 32, top: start + 20 - gap(avatar, "padding-bottom", 5)
+        - gap(avatar, "margin-bottom", 15) + 6 * (15 - gap(avatar.nextElementSibling, "margin-bottom", 15)),
+    });
+    window.dispatchEvent(resizeEvent);
+  };
+  measure();
+  assert.ok(action("top"));
+  assert.ok(avatar.getBoundingClientRect().top >= 478);
+  assert.equal(gap(avatar.nextElementSibling, "margin-bottom", 15), 11);
+  start = 400;
+  measure();
+  assert.equal(action("top"), null);
+  assert.ok(action("refresh"));
+  start = 540;
+  measure();
+  assert.equal(gap(avatar.nextElementSibling, "margin-bottom", 15), 15);
+  assert.ok(action("top"));
+  start = 446.5;
+  measure();
+  await ctx.config.set("sidebar-page-actions", false);
+  assert.equal(settings.outerHTML, original);
+  await ctx.config.set("sidebar-page-actions", true);
+  assert.ok(action("top"));
+  ctx.dispose();
+  assert.equal(settings.outerHTML, original);
+});
+
 test("侧栏沿用导航尺寸，头像留白少于 14px 时逐项收起", async t => {
   const { native, side, resize, action } = await pageActionsFixture(t);
   const picker = side.querySelector(".bc-layout-picker");

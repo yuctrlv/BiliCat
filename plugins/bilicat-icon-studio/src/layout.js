@@ -15,7 +15,15 @@ const home = "[data-bc-home-layout] .home_recommends";
 const list = '[data-bc-home-layout^="list-"] .home_recommends';
 const header = "[data-bc-search] .app_header--wrapper";
 const floating = ".app_layout > .app_layout--content > .app_container > .fixed_buttons > .fixed_buttons--wrapper > .fixed_buttons--wrapper-btns";
+const toolGaps = [11, 8, 5];
 const styles = `
+  .app_sidebar--settings[data-bc-tool-gap] > .settings-item.pb_xs:first-child {
+    padding-bottom: 0 !important; margin-bottom: 10px !important;
+  }
+  ${toolGaps.map(gap => `
+    .app_sidebar--settings[data-bc-tool-gap="${gap}"] > .settings-item:not(:first-child):not(:last-child) {
+      margin-bottom: ${gap}px !important;
+    }`).join("")}
   .bc-page-action {
     position: absolute; z-index: 2; transform: translate(-50%, -50%); -webkit-app-region: no-drag;
   }
@@ -317,8 +325,36 @@ export function mountLayout(ctx) {
     sync();
   }
   document.addEventListener("bilicat:page-actions-active", activityChanged);
+  let compactSettings;
+  function restoreSettings() {
+    compactSettings?.removeAttribute("data-bc-tool-gap");
+    compactSettings = null;
+  }
+  function fitTools(settings, requiredTop, count) {
+    compactSettings = settings;
+    // 先只收紧头像下的 5px 内边距和 15px 外边距，再按实际位置逐档收紧工具。
+    let bestGap, bestTop, bestCount = -1;
+    for (const gap of ["avatar", ...toolGaps]) {
+      settings.dataset.bcToolGap = gap;
+      const top = visibleRect(settings.firstElementChild)?.top;
+      if (top == null) break;
+      let fits = count;
+      while (fits && top < requiredTop(fits)) fits--;
+      if (fits === count) return top;
+      if (fits > bestCount) {
+        bestGap = gap;
+        bestTop = top;
+        bestCount = fits;
+      }
+    }
+    // 放不下整组时，只为能保留的按钮收紧间距。
+    if (bestGap) settings.dataset.bcToolGap = bestGap;
+    else restoreSettings();
+    return bestTop;
+  }
   let observed = new Set();
   function measure() {
+    restoreSettings();
     const tabsLeft = left && left.getBoundingClientRect().right + 14 + "px";
     const bar = document.querySelector(".app_header--wrapper");
     const controls = bar?.querySelector(".app_header--right");
@@ -348,7 +384,7 @@ export function mountLayout(ctx) {
         .filter(row => row.rect);
       const last = rows.at(-1);
       const previous = rows.at(-2);
-      const bottom = items(settings)[0]?.top ?? visibleRect(settings)?.top;
+      let bottom = items(settings)[0]?.top ?? visibleRect(settings)?.top;
       if (bounds && last && bottom != null) {
         const { node: reference, rect } = last;
         const step = previous ? rect.top - previous.rect.top : rect.height + 20;
@@ -362,9 +398,12 @@ export function mountLayout(ctx) {
         const stroke = icon?.getAttribute("stroke") && parseFloat(window.getComputedStyle(icon).strokeWidth);
         const weight = stroke ? stroke * 28 / (icon.viewBox?.baseVal.width || 28) : 1.9;
         const stack = [picker, refresh, toTop].filter(node => node.parentNode === side);
-        // 不挤压行距。必须整行放得下，并为头像预留至少 14px。
+        const requiredTop = count => rect.bottom + count * step + 14;
+        if (stack.some(node => node !== picker) && settings?.firstElementChild?.matches(".settings-item.pb_xs")) {
+          bottom = fitTools(settings, requiredTop, stack.length) ?? bottom;
+        }
         stack.forEach((node, i) => {
-          node.hidden = step < rect.height || rect.bottom + (i + 1) * step + 14 > bottom;
+          node.hidden = step < rect.height || requiredTop(i + 1) > bottom;
         });
         const parent = stack[0].offsetParent;
         const origin = parent?.getBoundingClientRect() ?? bounds;
@@ -501,6 +540,7 @@ export function mountLayout(ctx) {
   const watched = ".fixed_buttons, .fixed_buttons--wrapper-btns, .app_header--wrapper, .header_slot, .app_settings, .home_recommends, .app_sidebar, .app_sidebar--pages-wrap, .app_sidebar--settings";
   function changedLayout(records) {
     for (const record of records) {
+      if (record.attributeName === "data-bc-tool-gap") continue;
       if (record.target.closest?.(".app_header--right-search,.bc-layout-picker,.bc-header-quick-actions")) continue;
       if (record.target.closest?.(".app_header--wrapper, .header_slot") ||
           record.target.matches?.(".app_settings, .home_recommends") ||
@@ -521,6 +561,7 @@ export function mountLayout(ctx) {
     attributes.disconnect();
     document.removeEventListener("bilicat:page-actions-active", activityChanged);
     buttonChanges.disconnect();
+    restoreSettings();
     hideFloating.remove();
     refresh.remove();
     toTop.remove();

@@ -182,6 +182,16 @@ function isolatedInstaller(portable = false) {
   return { ...fixture, download, profile, runtime, run };
 }
 
+function assertCorePath(archive, home) {
+  // 临时目录可能含 RUNNER~1 或目录联接，按实际指向核对入口。
+  const entry = readArchive(archive).index.toString();
+  const [, value] = entry.match(/^const BILILOADER_CORE = (.+);$/m) || [];
+  assert.ok(value, "入口缺少 BILILOADER_CORE");
+  const core = JSON.parse(value);
+  assert.ok(path.isAbsolute(core));
+  assert.equal(fs.realpathSync.native(core), fs.realpathSync.native(path.join(home, "packages/core")));
+}
+
 const windows = { skip: process.platform !== "win32" };
 test("单个 EXE 安装到固定路径，升级清理废弃插件，卸载逐字节还原并保留用户数据", windows, async () => {
   const { stageRuntime } = await import("../scripts/pack-release.mjs");
@@ -195,8 +205,7 @@ test("单个 EXE 安装到固定路径，升级清理废弃插件，卸载逐字
     fs.statSync(path.join(folder, name)).isFile() && name !== ".bilicat-client").sort();
   function verify() {
     assert.deepEqual(fs.readdirSync(download), ["BiliCat安装器.exe"]);
-    const entry = readArchive(archive).index.toString();
-    assert.ok(entry.includes(JSON.stringify(path.join(runtime, "packages/core").replaceAll("\\", "/"))));
+    assertCorePath(archive, runtime);
     assert.deepEqual(files(runtime), files(expected));
     for (const name of files(expected)) {
       assert.equal(digest(fs.readFileSync(path.join(runtime, name))), digest(fs.readFileSync(path.join(expected, name))), name);
@@ -245,7 +254,7 @@ test("单文件升级注入失败恢复旧运行目录，运行文件丢失仍�
 test("便携 EXE 直接使用相邻核心，卸载保留便携文件", windows, () => {
   const { run, archive, original, runtime, bundle } = isolatedInstaller(true);
   run();
-  assert.ok(readArchive(archive).index.toString().includes(JSON.stringify(path.join(bundle, "packages/core").replaceAll("\\", "/"))));
+  assertCorePath(archive, bundle);
   assert.ok(!fs.existsSync(runtime));
   run("--uninstall");
   assert.deepEqual(fs.readFileSync(archive), original);

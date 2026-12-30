@@ -6,10 +6,18 @@ const plugin = () => import("../plugins/bilicat-series-progress/src/renderer.js"
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 async function player(t, extra = {}, options = {}) {
-  const dom = parseHTML('<html><body><div class="bpx-player-video-wrap"><video></video></div><div class="ugc_right--area"><div class="app_ugc--page"></div></div></body></html>');
-  const calls = [], handlers = new Set(), cleanup = [];
+  const rows = [1,2,3].map(i => `<li><div class="clickitem p_relative">
+    <div class="link-content"><span class="part">P${i}</span></div>
+    <div class="duration">01:40</div></div></li>`).join("");
+  const dom = parseHTML(`<html><head></head><body>
+    <div class="bpx-player-video-wrap"><video></video></div>
+    <div class="ugc_right--area"><div class="app_ugc--page"><div class="head-con">视频选集</div>
+      <div class="cur-list"><ul class="list-box">${rows}</ul></div>
+    </div></div></body></html>`);
+  const original = dom.document.documentElement.outerHTML;
+  const handlers = new Set(), cleanup = [];
   const ugc = { bvid: "BV1", cid: 10, pages: ["开场","中篇","尾声"].map((part,i) => ({ cid:10+i, part, page:i+1 })),
-    ugcReload: target => calls.push(target), ...extra };
+    ...extra };
   const stores = new Map([["useUgcStore",ugc]]);
   const manifest = { cid: ugc.cid };
   const app = { __vue_app__: { config: { globalProperties: { $pinia: { _s:stores } } } } };
@@ -36,107 +44,60 @@ async function player(t, extra = {}, options = {}) {
     media.currentTime = seconds;
     media.dispatchEvent(new dom.Event(type));
   }
-  return { tick, manifest, calls, media, ugc, play, config, values, dispose, handlers };
+  return { original, tick, manifest, media, ugc, play, config, values, dispose, handlers };
 }
 
-test("单集静默，选集延迟出现才挂载，切回单集和停用都移除卡片及播放监听", async t => {
-  const { ugc, play, values, tick, config, dispose, handlers } = await player(t,{ pages:[{cid:10}] });
-  const card = () => document.querySelector(".bc-series");
-  assert.equal(card(),null);
-  play(20,"pause");
-  assert.deepEqual(values.records,{});
-  ugc.pages.push({cid:11});
+const one = selector => document.querySelector(selector);
+const all = selector => [...document.querySelectorAll(selector)];
+const click = name => one(".bc-sp-" + name).click();
+
+test("单集静默，停用、切走和卸载完全还原选集和监听", async t => {
+  const { original, ugc, play, values, tick, config, dispose, handlers } = await player(t,{ pages:[{cid:10}] });
+  const clean = () => assert.equal(document.documentElement.outerHTML,original);
+  clean();
+  ugc.pages.push({cid:11},{cid:12});
   tick();
-  assert.equal(card().nextElementSibling.className,"app_ugc--page");
-  assert.ok(card().querySelector("article").hidden);
-  ugc.pages.pop();
+  assert.ok(one(".head-con + .bc-sp-bar"));
+  assert.equal(all(".bc-sp-bar").length,1);
+  ugc.pages.splice(1);
   tick();
-  assert.equal(card(),null);
-  ugc.pages.push({cid:11});
+  clean();
+  ugc.pages.push({cid:11},{cid:12});
   tick();
   await config.set("enabled",false);
-  assert.equal(card(),null);
+  clean();
   await config.set("enabled",true);
-  assert.ok(card());
+  assert.equal(all(".bc-sp-check").length,3);
   dispose();
   tick();
   play(50,"pause");
   assert.equal(handlers.size,0);
-  assert.equal(card(),null);
+  clean();
   assert.deepEqual(values.records,{});
 });
 
-test("播放器全局 article 样式不能让收起的分 P 内容露出", async t => {
-  await player(t);
-  const host = document.createElement("style");
-  host.textContent = "article, aside, nav, section { display: block }";
-  document.body.append(host);
-  const body = document.querySelector(".bc-series article");
-  // linkedom 不做布局，用 CSSOM 检查真实节点匹配的强制显示规则。
-  const displays = () => [...document.querySelectorAll("style")]
-    .flatMap(style => [...style.sheet.cssRules])
-    .filter(rule => rule.style?.display && body.matches(rule.selectorText));
-  const important = () => displays().filter(rule => rule.style.getPropertyPriority("display") === "important");
-  assert.equal(displays().at(-1).style.display, "block");
-  assert.deepEqual(important().map(rule => rule.style.display), ["none"]);
-  document.querySelector(".bc-series-title").click();
-  assert.ok(!important().some(rule => rule.style.display === "none"));
-});
-
-test("收起动画未结束就重新展开，旧动画回调不会隐藏内容", async t => {
-  await player(t);
-  const title = document.querySelector(".bc-series-title");
-  const body = document.querySelector(".bc-series article");
-  let animation;
-  body.animate = () => animation = { cancel() {} };
-  title.click();
-  animation.onfinish();
-  title.click();
-  const closing = animation;
-  assert.ok(body.inert);
-  title.click();
-  closing.onfinish();
-  animation.onfinish();
-  assert.equal(body.hidden, false);
-  assert.equal(body.inert, false);
-  title.click();
-  animation.onfinish();
-  assert.ok(body.hidden);
-});
-
-test("反复折叠、自动保存和切 P 期间短暂缺失选集数据都保持用户选择", async t => {
-  const { tick, ugc, manifest, media, values } = await player(t);
-  const title = () => document.querySelector(".bc-series-title");
-  function check(open) {
-    assert.equal(title().getAttribute("aria-expanded"), String(open));
-    assert.equal(document.querySelector(".bc-series article").hidden, !open);
-  }
-  check(false);
-  for (const open of [true, false, true]) {
-    title().click();
-    check(open);
-    media.paused = false;
-    media.currentTime += 10;
-    tick(10000);
-    await flush();
-    assert.equal(values.records["v:BV1/10"].seconds, media.currentTime);
-    check(open);
-  }
-  ugc.cid = null;
-  tick();
-  assert.equal(title(), null);
-  ugc.cid = manifest.cid = 11;
-  tick();
-  check(true);
-  assert.match(document.querySelector(".bc-series-row [aria-current=true]").textContent, /中篇/);
-  title().click();
-  ugc.cid = manifest.cid = 12;
-  tick();
-  check(false);
-  title().click();
-  ugc.bvid = "BV2";
-  tick();
-  check(false);
+test("原生每行独立标记，不触发切集，保留原点击、滚动位置和网格重绘", async t => {
+  const { play, values, tick } = await player(t);
+  let clicks = 0;
+  one("li").addEventListener("click", () => clicks++);
+  one(".cur-list").scrollTop = 17;
+  play(52,"pause");
+  assert.equal(all("li .bc-sp-track").length,3);
+  assert.equal(one(".bc-sp-track").style.getPropertyValue("--played"),"52%");
+  click("check");
+  assert.equal(clicks,0);
+  assert.equal(one(".bc-sp-mark").getAttribute("aria-pressed"),"true");
+  click("mark");
+  assert.equal(values.records["v:BV1/10"].watched,false);
+  all(".bc-sp-check")[1].click();
+  assert.equal(values.records["v:BV1/11"].watched,true);
+  one(".part").click();
+  assert.equal(clicks,1);
+  assert.equal(one(".cur-list").scrollTop,17);
+  one(".cur-list").innerHTML = '<ul class="module-box"><li>1</li><li>2</li><li>3</li></ul>';
+  tick(1200);
+  assert.equal(all(".bc-sp-check").length,3);
+  assert.equal(all(".bc-sp-check")[1].getAttribute("aria-pressed"),"true");
 });
 
 test("节流落盘，切 P 补存尾段，换源期间禁止串写，返回后覆盖官方初始位置", async t => {
@@ -164,45 +125,71 @@ test("节流落盘，切 P 补存尾段，换源期间禁止串写，返回后�
   assert.equal(media.currentTime,34);
 });
 
-test("固定书签不随播放改变，筛选保留原集号，已看可撤销且保留百分比", async t => {
-  const { play, media, values, calls } = await player(t);
-  document.querySelector(".bc-series-title").click();
-  const [add,clear,mark] = document.querySelectorAll(".bc-series nav button");
-  play(25);
-  add.click();
-  play(52,"pause");
-  mark.click();
-  assert.equal(values.records["v:BV1/10"].watched,true);
-  mark.click();
-  await flush();
-  assert.equal(values.records["v:BV1/10"].watched,false);
-  assert.equal(document.querySelector(".bc-series-row small").textContent,"★ 52%");
-  add.click();
-  assert.equal(media.currentTime,25);
-  clear.click();
-  assert.equal(values.records["v:BV1/10"].bookmark,null);
-  const search = document.querySelector(".bc-series input");
-  for (const q of ["尾声","3"]) {
-    search.value = q;
-    search.oninput();
-    assert.equal(document.querySelectorAll(".bc-series-row").length,1);
+test("同集书签排序、去重、编辑备注、跳转和单条删除，自动保存与切 P 保留书签", async t => {
+  const { play, values, media, tick, ugc, manifest } = await player(t);
+  const marks = () => values.records["v:BV1/10"].bookmarks;
+  for (const seconds of [50, 12, 12.8, 0]) {
+    play(seconds);
+    click("add");
   }
-  document.querySelector(".bc-series-row button").click();
-  assert.deepEqual(calls,[{ bvid:"BV1", page:3 }]);
+  assert.deepEqual(marks().map(b => b.time),[0,12,50]);
+  all(".bc-sp-edit")[1].click();
+  one(".bc-sp-note").value = " 宝箱1 ";
+  play(66,"pause");
+  click("save");
+  await flush();
+  assert.equal(marks()[1].note,"宝箱1");
+  assert.match(all(".bc-sp-jump")[1].textContent,/00:12.*宝箱1/);
+  all(".bc-sp-jump")[1].click();
+  assert.equal(media.currentTime,12);
+  click("delete");
+  assert.deepEqual(marks().map(b => b.time),[12,50]);
+  ugc.cid = manifest.cid = 11;
+  tick();
+  assert.equal(all(".bc-sp-jump").length,0);
+  ugc.cid = manifest.cid = 10;
+  tick();
+  tick(1200);
+  assert.equal(media.currentTime,66);
+  assert.equal(all(".bc-sp-jump").length,2);
+  assert.equal(marks()[0].note,"宝箱1");
 });
 
-test("合集跨 BV 手动续播优先书签，关闭自动恢复也可用，清空后无旧记录回写", async t => {
-  const allEpisodes = [{ cid:10,bvid:"BV1" },{ cid:20,bvid:"BV2",page:{ page:2 } }];
-  const { tick, ugc, manifest, media, calls, config, play, values } = await player(t,
-    { allEpisodes, videoData:{ View:{ ugc_season:{id:7} } } },
-    { restore:false, records:{ "s:7/20":{series:"s:7",bookmark:15,seconds:48} } });
-  document.querySelector(".bc-series-title").click();
-  document.querySelectorAll(".bc-series-row button")[1].click();
-  assert.deepEqual(calls,[{bvid:"BV2",page:2}]);
+test("满 30 条后保留原书签，折叠时移除胶囊且播放刷新不展开", async t => {
+  const { play, values } = await player(t);
+  for (let i=0;i<=30;i++) { play(i*3); click("add"); }
+  assert.equal(values.records["v:BV1/10"].bookmarks.length,30);
+  click("fold");
+  play(95,"pause");
+  assert.equal(all(".bc-sp-jump").length,0);
+  click("fold");
+  assert.equal(all(".bc-sp-jump").length,30);
+});
+
+test("合集分组和嵌套分 P 对应真实 cid，旧书签含零秒自动迁移，关闭续播仍能跳转", async t => {
+  const allEpisodes = [{cid:10,bvid:"BV1"},{cid:20,bvid:"BV2"},{cid:21,bvid:"BV2"}];
+  const sectionList = [{episodes:[allEpisodes[0]]},{episodes:[{pages:allEpisodes.slice(1)}]}];
+  const { tick, ugc, manifest, media, config, play, values } = await player(t,
+    { allEpisodes,sectionList,videoData:{ View:{ ugc_season:{id:7} } } },
+    { restore:false, records:{ "s:7/10":{series:"s:7",bookmark:0}, "s:7/20":{series:"s:7",bookmark:15,seconds:48} } });
+  const host = one(".ugc_right--area");
+  host.innerHTML = '<div class="app_sections--area"><div class="app_sections--title"></div><div class="video-section-tabs"><div class="video-section-tab"></div><div class="video-section-tab active"></div></div><div class="video-section-content-list"><div class="video-pages-card__list"><div class="video-episode-card"></div><div class="video-episode-card"></div></div></div></div>';
+  const original = host.innerHTML;
+  tick();
+  await flush();
+  assert.equal(values.records["s:7/10"].bookmarks[0].time,0);
+  const migrated = values.records["s:7/20"];
+  assert.equal("bookmark" in migrated,false);
+  assert.deepEqual(migrated.bookmarks,[{time:15,note:"",updatedAt:1000}]);
+  assert.equal(all(".video-episode-card .bc-sp-check").length,2);
+  all(".bc-sp-check")[1].click();
+  assert.equal(values.records["s:7/21"].watched,true);
   ugc.bvid = "BV2";
   ugc.cid = manifest.cid = 20;
   tick();
   tick(1200);
+  assert.equal(media.currentTime,0);
+  click("jump");
   assert.equal(media.currentTime,15);
   play(50);
   await config.set("records",{});
@@ -210,6 +197,8 @@ test("合集跨 BV 手动续播优先书签，关闭自动恢复也可用，清�
   ugc.bvid = "BV1";
   tick();
   assert.deepEqual(values.records,{});
+  await config.set("enabled",false);
+  assert.equal(host.innerHTML,original);
 });
 
 test("记录上限淘汰最久未更新的集，系列计数去重", async () => {

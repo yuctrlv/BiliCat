@@ -1,12 +1,14 @@
-import { createCard } from "./card.js";
-import { seriesCount, update } from "./records.js";
+import { enhance } from "./enhance.js";
+import { seriesCount, update, migrate } from "./records.js";
 
 function currentSeries() {
   const app = window.app?.__vue_app__;
   const provides = app?._context?.provides;
   const stores = app?.config?.globalProperties?.$pinia?._s ||
     Object.getOwnPropertySymbols(provides || {}).map(key => provides[key]?._s).find(map => map?.has?.("useUgcStore"));
-  return window.BiliComponents.readSeries(stores?.get("useUgcStore"), stores?.get("usePlayerStore"));
+  const ugc = stores?.get("useUgcStore");
+  const series = window.BiliComponents.readSeries(ugc, stores?.get("usePlayerStore"));
+  if (series) return { ...series, sections: ugc.sectionList, pages: ugc.pages };
 }
 
 function mediaFor(cid) {
@@ -30,15 +32,17 @@ export function onReady(ctx) {
 }
 
 function mount({ config, onDispose, signal }) {
-  let series, cid, ui, media, pending, timer;
-  let expandedSeries;
+  let series, cid, ui, media, timer;
   let records = config.get("records");
   let sample, savedAt, restore, readyAt, writes = 0;
   const record = item => records[series.id + "/" + item.cid];
 
   // 连续操作基于最新本地快照，避免上一次 IPC 回执覆盖刚加的书签。
-  async function save(item, changes) {
-    records = update(records, series.id, item.cid, changes);
+  function save(item, changes) {
+    return persist(update(records, series.id, item.cid, changes));
+  }
+  async function persist(next) {
+    records = next;
     render();
     writes++;
     try { await config.set("records", records); }
@@ -51,7 +55,7 @@ function mount({ config, onDispose, signal }) {
     }
   }
   function render() {
-    ui?.update(series, records, !!media);
+    ui?.update(series, record, !!media && mediaFor(cid) === media);
   }
   function flush() {
     if (!sample) return;
@@ -81,38 +85,25 @@ function mount({ config, onDispose, signal }) {
     restore = null;
   }
   function remove() {
-    // 换 P 时选集数据可能短暂为空，重建时只恢复同一系列的展开状态。
-    if (ui) expandedSeries = ui.expanded ? series.id : null;
     leave();
     window.removeEventListener("pagehide", pause);
-    ui?.card.remove();
+    ui?.dispose();
     ui = series = null;
   }
   function seek(seconds) {
     media.currentTime = Math.min(seconds, media.duration);
     restore = null;
   }
-  function select(index) {
-    const target = series.list[index];
-    const value = record(target);
-    const seconds = value?.bookmark ?? value?.seconds ?? 0;
-    if (index === series.index) {
-      if (media && mediaFor(cid) === media) seek(seconds);
-      return;
-    }
-    pause();
-    pending = { id: series.id, cid: target.cid, seconds, until: Date.now() + 15000 };
-    series.go(index);
+  function jump(time) {
+    if (media && mediaFor(cid) === media) seek(time);
   }
-  function bookmark(clear) {
-    if (!clear && (!media || mediaFor(cid) !== media)) return;
-    save(series.list[series.index], { bookmark: clear ? null : media.currentTime });
+  function position() {
+    if (media && mediaFor(cid) === media) return media.currentTime;
   }
   function sync() {
     const next = currentSeries();
     if (!next) { if (series) remove(); return; }
     if (series && series.id !== next.id) remove();
-    if (expandedSeries !== next.id) expandedSeries = null;
     const item = next.list[next.index];
     if (cid !== item.cid) {
       leave();
@@ -120,9 +111,7 @@ function mount({ config, onDispose, signal }) {
       cid = item.cid;
       window.addEventListener("pagehide", pause);
       savedAt = Date.now();
-      const explicit = pending?.id === series.id && pending.cid === cid && pending.until > Date.now();
-      restore = explicit ? pending.seconds : config.get("restore") ? record(item)?.seconds : null;
-      pending = null;
+      restore = config.get("restore") ? record(item)?.seconds : null;
     } else series = next;
     const video = mediaFor(cid);
     if (media && !media.isConnected) detach();
@@ -137,24 +126,18 @@ function mount({ config, onDispose, signal }) {
     }
     if (video && restore != null && Date.now() >= readyAt) seek(restore);
     if (video && !video.paused) capture();
-    const host = document.querySelector(".ugc_right--area");
-    if (host) {
-      ui ??= createCard(select, (entry, watched) => save(entry, { watched }), bookmark, expandedSeries === series.id);
-      const anchor = host.querySelector(".app_sections--area,.app_ugc--page,.app_video--rec");
-      if (anchor && anchor.previousElementSibling !== ui.card) anchor.before(ui.card);
-      else if (!host.contains(ui.card)) host.append(ui.card);
-      render();
-    }
+    ui ??= enhance(save, jump, position);
+    render();
   }
   function stop() {
     clearInterval(timer);
-    pending = null;
     remove();
-    expandedSeries = null;
   }
   function start() {
     stop();
     if (!config.get("enabled")) return;
+    const converted = migrate(records);
+    if (converted !== records) persist(converted);
     timer = setInterval(sync, 400);
     sync();
   }
@@ -164,7 +147,7 @@ function mount({ config, onDispose, signal }) {
     if (key === "records" && (!writes || !Object.keys(value).length)) {
       records = value;
       if (!Object.keys(value).length) {
-        sample = pending = restore = null;
+        sample = restore = null;
         savedAt = Date.now();
       }
       render();
@@ -182,7 +165,7 @@ export function onSettingsPageLoaded(view, { config, onDispose }) {
   }));
   view.createSettingsItem({
     id: "bilicat-series-progress", name: "分 P / 合集进度助手",
-    description: "播放页右栏记录每集进度、定位书签和已看标记，仅保存在本机。",
+    description: "在官方选集内记录每集进度、多段书签和已看标记，仅保存在本机。",
     children: [
       view.bind(config, "enabled", Checkbox, { label: "启用分 P / 合集进度助手" }),
       view.bind(config, "restore", Checkbox, { label: "自动恢复每集上次进度" }),

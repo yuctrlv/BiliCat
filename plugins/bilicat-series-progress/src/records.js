@@ -15,3 +15,19 @@ export function update(records, series, cid, changes) {
 export function percent(record) {
   return record?.duration ? Math.min(100, Math.round(100 * record.seconds / record.duration)) : 0;
 }
+
+export function migrate(records) {
+  let result = records;
+  for (const [key, record] of Object.entries(records)) {
+    if (!Object.hasOwn(record, "bookmark")) continue;
+    const { bookmark, ...rest } = record;
+    const bookmarks = [...(rest.bookmarks || [])];
+    if (Number.isFinite(bookmark) && !bookmarks.some(b => b.time === bookmark)) {
+      bookmarks.push({ time: bookmark, note: "", updatedAt: Date.now() });
+      bookmarks.sort((a, b) => a.time - b.time);
+    }
+    if (result === records) result = { ...records };
+    result[key] = { ...rest, bookmarks };
+  }
+  return result;
+}

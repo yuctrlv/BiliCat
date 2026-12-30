@@ -974,7 +974,7 @@ test("仅设置壁纸共享磨砂底色，滚动卡片无独立模糊，离开�
   assert.ok(cards.every(el => !glass(el)));
 });
 
-test("播放器和设置中心四项开关双向同步，按视频清空不动全局规则", async t => {
+test("播放器和设置中心五项开关双向同步，按视频清空不动全局规则", async t => {
   const { ctx, fn } = await playerFixture(t);
   const { onSettingsPageLoaded } = await import("../plugins/bilicat-danmaku-filter/src/renderer.js");
   const host = document.createElement("div");
@@ -987,11 +987,12 @@ test("播放器和设置中心四项开关双向同步，按视频清空不动�
   const rows = () => controls.map(renderSetting);
   const panel = document.querySelector(".bc-dm-player");
   const switches = root => [...root.querySelectorAll(".bc-dm-switches button")];
-  assert.equal(rows().length, 4);
+  assert.equal(rows().length, 5);
+  assert.ok(panel.textContent.includes("拦截「xx是小狗」类弹幕"));
   assert.equal(switches(host).length, 0);
   assert.equal(host.querySelector("select option:last-child").disabled, true);
   assert.equal(host.querySelector("select").parentNode.textContent.includes("导入导出"), true);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     assert.equal(switches(panel)[i].getAttribute("aria-pressed"), "true");
     assert.equal(rows()[i].children[1].props.role, "switch");
     await rows()[i].children[1].props.onClick();

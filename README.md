@@ -74,7 +74,7 @@
 | :--- | :--- |
 | [图标与外观工坊](plugins/bilicat-icon-studio) | 星空猫夜开屏与全局柔焦壁纸、粉色强调色、设置美化，首页列数自适应 |
 | [BiliLoader 附属插件](plugins/bililoader-extension) | 推荐、评论与直播净化，隐藏侧栏游戏推广。已看标记仅在本机记录最近 2000 个 BV 号 |
-| [弹幕屏蔽增强](plugins/bilicat-danmaku-filter) | 合并相似弹幕、过滤复读与钓鱼刷屏，支持右键屏蔽 |
+| [弹幕屏蔽增强](plugins/bilicat-danmaku-filter) | 合并相似弹幕、过滤复读、拦截「xx是小狗」类弹幕，支持右键屏蔽。右栏弹幕列表默认开启并折叠，可搜索已加载的弹幕、点击跳转或仅本视频屏蔽 |
 | [快捷键管理](plugins/bilicat-shortcuts) | 可管理 22 项预设，初始不改键、不屏蔽 |
 | [哔哩猫趣味工坊](plugins/bilicat-fun) | 经验与任务看板、播放导航提示、本地陪伴计时与休息提醒 |
 | [账号切换](plugins/account-switcher) | 设置页提供切换入口，需先登录账号 |

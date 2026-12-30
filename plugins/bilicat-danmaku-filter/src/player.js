@@ -1,4 +1,5 @@
 import { videoKey, matcher, ruleList, save } from "./rules.js";
+import { createList } from "./list.js";
 
 const selector = ".bili-danmaku-x-dm,.bpx-player-row-dm-wrap [role=comment],.b-danmaku,.bpx-player-adv-dm-wrap > div > *,.bpx-player-bas-dm-wrap .bas-danmaku-item-text";
 const marker = "[data-bc-muted],[data-bc-count]";
@@ -13,6 +14,16 @@ export function mountPlayer(ctx, panel) {
   const recent = new Map();
   let seen = new WeakMap(), current, matches, engine, restore, hooked, menuItem, menuFrame, anchor;
   const player = () => window.biliPlayer;
+  let list;
+  async function block(id, text) {
+    if (ctx.signal.aborted || !id || videoKey(player()) !== id) return;
+    try {
+      const word = text.startsWith("/") ? "\\" + text : text;
+      await save(config, id, [...ruleList(config, id), word]);
+    } catch (error) {
+      if (!ctx.signal.aborted) window.BiliComponents.Toast.show({ content: error.message });
+    }
+  }
   function closeMenu() {
     if (menuFrame != null) cancelAnimationFrame(menuFrame);
     menuFrame = null;
@@ -105,6 +116,17 @@ export function mountPlayer(ctx, panel) {
       document.querySelectorAll(selector).forEach(node => inspect(node, counts));
       commitCounts(counts);
     }
+    let manifest;
+    try { manifest = player()?.getManifest?.(); } catch { /* 换源中 */ }
+    const host = id && config.get("danmakuList") && document.querySelector(
+      manifest?.episodeId ? ".ogv_right--body" : ".ugc_right--area");
+    if (host && manifest?.cid) {
+      list ??= createList(block);
+      list.update(host, id, manifest.cid, engine?.manager?.dataBase?.dmArray);
+    } else {
+      list?.remove();
+      list = null;
+    }
     const more = document.querySelector(".bpx-player-dm-setting-left-more");
     if (more && more.previousElementSibling !== panel.node) more.before(panel.node);
     if (!more && anchor) panel.node.remove();
@@ -143,10 +165,7 @@ export function mountPlayer(ctx, panel) {
       if (ctx.signal.aborted || item !== menuItem) return;
       closeMenu();
       if (videoKey(player()) !== id || !config.get("quickBlock")) return;
-      try {
-        const word = text.startsWith("/") ? "\\" + text : text;
-        await save(config, id, [...ruleList(config, id), word]);
-      } catch (error) { if (!ctx.signal.aborted) window.BiliComponents.Toast.show({ content: error.message }); }
+      await block(id, text);
     };
     menuFrame = requestAnimationFrame(() => {
       menuFrame = null;
@@ -193,6 +212,8 @@ export function mountPlayer(ctx, panel) {
   ctx.onDispose(config.onChange(() => sync(true)));
   ctx.onDispose(() => {
     clearInterval(timer);
+    list?.remove();
+    list = null;
     observer.disconnect();
     document.removeEventListener("contextmenu", context, true);
     document.removeEventListener("pointerdown", dismiss, true);

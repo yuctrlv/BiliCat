@@ -751,6 +751,8 @@ test("侧栏四入口按固定顺序跳转、高亮，支持单独换图、取�
   const keys = ["watch-later", "favorite", "history", "download"];
   change("sidebar-quick-links", [...keys].reverse());
   assert.deepEqual(sidebar.children.slice(0, 5).map(item => item.title), ["稍后再看", "我的收藏", "历史记录", "离线缓存", "BiliCat"]);
+  const icon = sidebar.children[0].children[0].innerHTML;
+  assert.match(icon, /<path fill="currentColor" d="M17\.5 100c0-45\.563/);
   for (const [i, key] of keys.entries()) {
     const item = sidebar.children[i];
     item.onclick();

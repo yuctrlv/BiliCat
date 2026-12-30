@@ -4,8 +4,9 @@ import { mountPlayer } from "./player.js";
 const options = {
   deduplicate: ["相似合并 · 15 秒", "15 秒内相似的弹幕只显示一条，并标出次数。"],
   repeater: ["隐藏单条复读", "隐藏一条里反复刷同一句话的弹幕。"],
-  bait: ["拦截钓鱼跟风", "过滤诱导大家跟着刷屏的弹幕。"],
+  bait: ["拦截「xx是小狗」类弹幕", "过滤诱导大家跟着刷屏的弹幕。"],
   quickBlock: ["右键屏蔽此句", "右键点击弹幕，就能把这句话加入屏蔽列表。"],
+  danmakuList: ["显示弹幕列表", "在视频右栏搜索已加载的弹幕、跳转和屏蔽。"],
 };
 const css = `
   [data-bc-muted] { visibility: hidden !important; opacity: 0 !important; }
@@ -203,7 +204,7 @@ export function onSettingsPageLoaded(view, ctx) {
   const panel = editor(ctx, false);
   view.createSettingsItem({
     id: "bilicat-danmaku-filter", name: "弹幕屏蔽增强",
-    description: "关键词 正则 合并 复读 钓鱼 本视频 全局",
+    description: "关键词 正则 合并 复读 小狗 弹幕列表 本视频 全局",
     children: [
       Vue.h("div", { onVnodeMounted: vnode => vnode.el.append(panel.node) }),
       ...Object.entries(options).map(([key, [label, description]]) =>

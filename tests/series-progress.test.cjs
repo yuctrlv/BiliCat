@@ -66,6 +66,79 @@ test("单集静默，选集延迟出现才挂载，切回单集和停用都移�
   assert.deepEqual(values.records,{});
 });
 
+test("播放器全局 article 样式不能让收起的分 P 内容露出", async t => {
+  await player(t);
+  const host = document.createElement("style");
+  host.textContent = "article, aside, nav, section { display: block }";
+  document.body.append(host);
+  const body = document.querySelector(".bc-series article");
+  // linkedom 不做布局，用 CSSOM 检查真实节点匹配的强制显示规则。
+  const displays = () => [...document.querySelectorAll("style")]
+    .flatMap(style => [...style.sheet.cssRules])
+    .filter(rule => rule.style?.display && body.matches(rule.selectorText));
+  const important = () => displays().filter(rule => rule.style.getPropertyPriority("display") === "important");
+  assert.equal(displays().at(-1).style.display, "block");
+  assert.deepEqual(important().map(rule => rule.style.display), ["none"]);
+  document.querySelector(".bc-series-title").click();
+  assert.ok(!important().some(rule => rule.style.display === "none"));
+});
+
+test("收起动画未结束就重新展开，旧动画回调不会隐藏内容", async t => {
+  await player(t);
+  const title = document.querySelector(".bc-series-title");
+  const body = document.querySelector(".bc-series article");
+  let animation;
+  body.animate = () => animation = { cancel() {} };
+  title.click();
+  animation.onfinish();
+  title.click();
+  const closing = animation;
+  assert.ok(body.inert);
+  title.click();
+  closing.onfinish();
+  animation.onfinish();
+  assert.equal(body.hidden, false);
+  assert.equal(body.inert, false);
+  title.click();
+  animation.onfinish();
+  assert.ok(body.hidden);
+});
+
+test("反复折叠、自动保存和切 P 期间短暂缺失选集数据都保持用户选择", async t => {
+  const { tick, ugc, manifest, media, values } = await player(t);
+  const title = () => document.querySelector(".bc-series-title");
+  function check(open) {
+    assert.equal(title().getAttribute("aria-expanded"), String(open));
+    assert.equal(document.querySelector(".bc-series article").hidden, !open);
+  }
+  check(false);
+  for (const open of [true, false, true]) {
+    title().click();
+    check(open);
+    media.paused = false;
+    media.currentTime += 10;
+    tick(10000);
+    await flush();
+    assert.equal(values.records["v:BV1/10"].seconds, media.currentTime);
+    check(open);
+  }
+  ugc.cid = null;
+  tick();
+  assert.equal(title(), null);
+  ugc.cid = manifest.cid = 11;
+  tick();
+  check(true);
+  assert.match(document.querySelector(".bc-series-row [aria-current=true]").textContent, /中篇/);
+  title().click();
+  ugc.cid = manifest.cid = 12;
+  tick();
+  check(false);
+  title().click();
+  ugc.bvid = "BV2";
+  tick();
+  check(false);
+});
+
 test("节流落盘，切 P 补存尾段，换源期间禁止串写，返回后覆盖官方初始位置", async t => {
   const { play, values, tick, manifest, ugc, media } = await player(t);
   play(20);

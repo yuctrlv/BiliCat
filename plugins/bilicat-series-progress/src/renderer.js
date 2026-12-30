@@ -31,6 +31,7 @@ export function onReady(ctx) {
 
 function mount({ config, onDispose, signal }) {
   let series, cid, ui, media, pending, timer;
+  let expandedSeries;
   let records = config.get("records");
   let sample, savedAt, restore, readyAt, writes = 0;
   const record = item => records[series.id + "/" + item.cid];
@@ -80,6 +81,8 @@ function mount({ config, onDispose, signal }) {
     restore = null;
   }
   function remove() {
+    // 换 P 时选集数据可能短暂为空，重建时只恢复同一系列的展开状态。
+    if (ui) expandedSeries = ui.expanded ? series.id : null;
     leave();
     window.removeEventListener("pagehide", pause);
     ui?.card.remove();
@@ -109,6 +112,7 @@ function mount({ config, onDispose, signal }) {
     const next = currentSeries();
     if (!next) { if (series) remove(); return; }
     if (series && series.id !== next.id) remove();
+    if (expandedSeries !== next.id) expandedSeries = null;
     const item = next.list[next.index];
     if (cid !== item.cid) {
       leave();
@@ -135,7 +139,7 @@ function mount({ config, onDispose, signal }) {
     if (video && !video.paused) capture();
     const host = document.querySelector(".ugc_right--area");
     if (host) {
-      ui ??= createCard(select, (entry, watched) => save(entry, { watched }), bookmark);
+      ui ??= createCard(select, (entry, watched) => save(entry, { watched }), bookmark, expandedSeries === series.id);
       const anchor = host.querySelector(".app_sections--area,.app_ugc--page,.app_video--rec");
       if (anchor && anchor.previousElementSibling !== ui.card) anchor.before(ui.card);
       else if (!host.contains(ui.card)) host.append(ui.card);
@@ -146,6 +150,7 @@ function mount({ config, onDispose, signal }) {
     clearInterval(timer);
     pending = null;
     remove();
+    expandedSeries = null;
   }
   function start() {
     stop();

@@ -210,6 +210,12 @@ test("弹幕列表按需渲染，搜索后跳转并立即屏蔽原句，换 P �
   await ctx.config.set("quickBlock", false);
   assert.ok(area.textContent.includes("第二集"));
   assert.ok(!area.textContent.includes("目标"));
+  const body = area.querySelector(".bc-dm-body");
+  for (const open of [false, true, false]) {
+    header.click();
+    assert.equal(header.getAttribute("aria-expanded"), String(open));
+    assert.equal(body.hasAttribute("inert"), !open);
+  }
   await ctx.config.set("danmakuList", false);
   assert.equal(area.childElementCount, 0);
   await ctx.config.set("danmakuList", true);

@@ -20,11 +20,19 @@ const css = `
 .bc-sp-delete {opacity:0}
 .bc-sp-chip:is(:hover,:focus-within) .bc-sp-delete {opacity:1}
 .bc-sp-editor .bc-sp-note {min-width:0;flex:1;border-radius:12px;font:inherit;background:var(--bg1,transparent);color:var(--text1,inherit);padding:3px 9px;border:1px solid var(--sp-ink);user-select:text}
-[data-bc-sp] {position:relative}
+[data-bc-sp] {position:relative;overflow:hidden}
+[data-bc-sp=season] {border-radius:2px}
+/* 客户端和主题插件把悬停画成播放态。只覆盖已增强列表，保留原生播放样式。 */
+.app_sections--area .bc-sp-bar ~ .video-section-content-list .video-pages-card__info:hover,
+[data-bc-sp=season].video-episode-card:hover > .video-episode-card__info:not(.video-episode-card__info-playing),
+.app_ugc--page .cur-list .list-box li[data-bc-sp]:hover:not(.on) {background:transparent!important}
+.app_sections--area .bc-sp-bar ~ .video-section-content-list .video-pages-card__info-title,
+[data-bc-sp=season]:hover > .video-episode-card__info:not(.video-episode-card__info-playing) .video-episode-card__info-title,
+.app_ugc--page .cur-list li[data-bc-sp]:hover:not(.on,.watched) {color:var(--text1,inherit)}
 [data-bc-sp=list] > .clickitem,[data-bc-sp=season] .video-episode-card__info-duration {margin-right:26px}
 [data-bc-sp] .duration,[data-bc-sp] .video-episode-card__info-duration {flex:none}
-.bc-sp-track {position:absolute;pointer-events:none;bottom:0;left:4%;width:92%;height:2px;background:var(--line_regular,#8883);border-radius:2px}
-.bc-sp-track::before {content:"";display:block;width:var(--played);height:100%;border-radius:inherit;background:var(--sp-ink);background-image:linear-gradient(90deg,#fff5,#fff0)}
+.bc-sp-track {position:absolute;pointer-events:none;bottom:0;left:0;right:0;height:2px;background:var(--line_regular,#8883)}
+.bc-sp-track::before {content:"";display:block;width:var(--played);height:100%;background:var(--sp-ink);background-image:linear-gradient(90deg,#fff5,#fff0)}
 button.bc-sp-check {position:absolute;top:50%;transform:translateY(-50%);right:9px;width:19px;height:19px;border-radius:7px;font:600 12px/19px sans-serif;color:var(--text3,#999);box-shadow:inset 0 0 0 1px var(--line_regular,#8885)}
 [data-bc-sp=grid] .bc-sp-check {top:2px;right:2px;transform:none;width:16px;height:16px;line-height:16px}
 `;

@@ -51,6 +51,22 @@ const one = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 const click = name => one(".bc-sp-" + name).click();
 
+// linkedom 没有布局引擎，用 CSSOM 检查实际命中节点的声明。
+function stylesFor(node) {
+  return all("head style").flatMap(style => [...style.sheet.cssRules])
+    .filter(rule => !rule.selectorText.includes("::") && node.matches(rule.selectorText.replace(/:(hover|focus-within)/g, "[data-$1]")))
+    .map(rule => rule.style);
+}
+
+function checkTrack(row) {
+  const track = row.querySelector(".bc-sp-track");
+  const rules = stylesFor(track);
+  for (const edge of ["left","right","bottom"]) {
+    assert.equal(rules.find(rule => rule[edge])?.[edge], "0", edge);
+  }
+  assert.ok(stylesFor(row).some(rule => rule.overflow === "hidden"));
+}
+
 test("单集静默，停用、切走和卸载完全还原选集和监听", async t => {
   const { original, ugc, play, values, tick, config, dispose, handlers } = await player(t,{ pages:[{cid:10}] });
   const clean = () => assert.equal(document.documentElement.outerHTML,original);
@@ -83,6 +99,7 @@ test("原生每行独立标记，不触发切集，保留原点击、滚动位�
   one(".cur-list").scrollTop = 17;
   play(52,"pause");
   assert.equal(all("li .bc-sp-track").length,3);
+  checkTrack(one("li"));
   assert.equal(one(".bc-sp-track").style.getPropertyValue("--played"),"52%");
   click("check");
   assert.equal(clicks,0);
@@ -97,6 +114,7 @@ test("原生每行独立标记，不触发切集，保留原点击、滚动位�
   one(".cur-list").innerHTML = '<ul class="module-box"><li>1</li><li>2</li><li>3</li></ul>';
   tick(1200);
   assert.equal(all(".bc-sp-check").length,3);
+  checkTrack(one(".module-box li"));
   assert.equal(all(".bc-sp-check")[1].getAttribute("aria-pressed"),"true");
 });
 
@@ -164,6 +182,52 @@ test("满 30 条后保留原书签，折叠时移除胶囊且播放刷新不展�
   assert.equal(all(".bc-sp-jump").length,0);
   click("fold");
   assert.equal(all(".bc-sp-jump").length,30);
+});
+
+test("单层合集切集后，悬停仅消除非播放行的粉底", async t => {
+  const { tick } = await player(t, { allEpisodes:[{cid:10},{cid:11}] });
+  one(".ugc_right--area").innerHTML = `<div class="app_sections--area">
+    <div class="video-section-content-list">
+      <div class="video-episode-card" data-hover><div class="video-episode-card__info video-episode-card__info-playing"></div></div>
+      <div class="video-episode-card" data-hover><div class="video-episode-card__info"></div></div>
+    </div></div>`;
+  tick();
+  all(".video-episode-card").forEach(checkTrack);
+  const rows = all(".video-episode-card__info");
+  const cleared = row => stylesFor(row).some(rule => rule.background === "transparent");
+  assert.deepEqual(rows.map(cleared),[false,true]);
+  rows.forEach(row => row.classList.toggle("video-episode-card__info-playing"));
+  assert.deepEqual(rows.map(cleared),[true,false]);
+});
+
+test("嵌套合集悬停折叠组头不冒充播放行，进度条仅贴合各分 P 和单集", async t => {
+  const episodes = [{pages:[{cid:10},{cid:11}]},{pages:[{cid:20},{cid:21}]},{cid:30}];
+  const { tick, values } = await player(t, {
+    sectionList:[{episodes}], videoData:{View:{ugc_season:{id:7}}},
+  });
+  const episode = (playing=false) => `<div class="video-episode-card" data-hover>
+    <div class="video-episode-card__info${playing ? " video-episode-card__info-playing" : ""}"></div>
+    <span class="gamepad-cursor"></span></div>`;
+  const group = active => `<div class="video-pages-card">
+    <div class="video-pages-card__info p_relative" data-hover>
+      <div class="video-pages-card__info-title${active ? " active" : ""}">组头</div>
+      <svg class="video-pages-card__info-dropdown-btn"></svg></div>
+    <div class="video-pages-card__list" ${active ? "" : 'style="display:none"'}>
+      ${episode(active)}${episode()}</div></div>`;
+  one(".ugc_right--area").innerHTML = `<div class="app_sections--area">
+    <div class="video-section-content-list">${group(true)}${group(false)}${episode()}</div></div>`;
+  tick();
+  assert.equal(all(".bc-sp-track").length,5);
+  for (const header of all(".video-pages-card__info")) {
+    assert.equal(header.querySelector(".bc-sp-track,.bc-sp-check"),null);
+    assert.ok(stylesFor(header).some(rule => rule.background === "transparent" &&
+      rule.getPropertyPriority("background") === "important"));
+  }
+  const playing = one(".video-episode-card__info-playing");
+  assert.ok(!stylesFor(playing).some(rule => rule.background === "transparent"));
+  all(".video-episode-card").forEach(checkTrack);
+  all(".bc-sp-check")[4].click();
+  assert.equal(values.records["s:7/30"].watched,true);
 });
 
 test("合集分组和嵌套分 P 对应真实 cid，旧书签含零秒自动迁移，关闭续播仍能跳转", async t => {

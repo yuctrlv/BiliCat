@@ -1614,3 +1614,26 @@ test("切换视频字体时保留设置标签和标题字重规则，保护图�
   await ctx.config.set("font-name", "");
   assert.equal(document.adoptedStyleSheets.length, 0);
 });
+
+test("接管与隐藏并开时单项合集不遮蔽多 P，问号独立，首尾不串到推荐", async t => {
+  const calls = [];
+  const ugc = { bvid: "BV1", cid: "12", allEpisodes: [{ cid: 11 }],
+    pages: [11,12,13].map((cid,i) => ({ cid, page: i+1 })), ugcReload: item => calls.push(item) };
+  const ctx = await client(t, '<div class="app_player--header-left"><div class="app-changep invisible" style="display:none"><span class="app-changep--icon change-left app-changep-disabled"></span><span class="app-changep--icon change-right app-changep-disabled"><svg></svg></span></div></div>',
+    { episodes:true, hideArrows:true, hint:true }, { useUgcStore: ugc });
+  (await import("../plugins/bilicat-fun/src/navigation.js")).mountNavigation(ctx);
+  const group = document.querySelector(".app-changep");
+  assert.equal(group.dataset.bcStep, "both");
+  assert.ok(document.querySelector(".bc-episode-help"));
+  group.querySelector("svg").dispatchEvent(new Event("click", { bubbles: true }));
+  ugc.cid = 13;
+  await ctx.config.set("hint", false);
+  assert.equal(group.dataset.bcStep, "last");
+  assert.ok(!document.querySelector(".bc-episode-help"));
+  group.lastElementChild.click();
+  group.firstElementChild.click();
+  assert.deepEqual(calls, [{bvid:"BV1",page:3},{bvid:"BV1",page:2}]);
+  ugc.pages = [{cid:13}];
+  await ctx.config.set("hideArrows", true);
+  assert.equal(group.hasAttribute("data-bc-step"), false);
+});

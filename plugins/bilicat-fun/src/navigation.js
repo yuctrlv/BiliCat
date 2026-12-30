@@ -1,17 +1,10 @@
 import { store } from "./account.js";
 
 export function episode(ugc, player) {
-  if (!ugc || player?.isOgv || !ugc.ugcChange) return;
-  const list = ugc.allEpisodes?.length ? ugc.allEpisodes : ugc.pages;
-  if (!(list?.length > 1) || !ugc.cid) return;
-  const index = list.findIndex(item => String(item.cid) === String(ugc.cid));
-  if (index < 0) return;
-  return {
-    prev: index > 0, next: index < list.length - 1,
-    go(offset) {
-      if (list[index + offset]) ugc.ugcChange({ cid: ugc.cid, offset, alt: true, auto: false, listLoop: false });
-    },
-  };
+  const series = window.BiliComponents.readSeries(ugc, player);
+  if (!series || !(ugc.ugcReload || ugc.ugcChange)) return;
+  const { list, index } = series;
+  return { prev: index > 0, next: index < list.length - 1, go: offset => series.go(index + offset) };
 }
 
 let settingsView, pendingUntil = 0;
@@ -37,7 +30,7 @@ export function mountNavigation(ctx) {
   document.head.append(style);
   const help = document.createElement("div");
   help.className = "bc-episode-help";
-  help.innerHTML = '<button type="button" class="bc-btn" aria-label="切集帮助">?</button><div>合集里点 &lt; &gt; 切不了上下集？可开启 BiliCat 合集切集接管<br><button type="button" class="bc-btn">前往设置 →</button><button type="button" class="bc-btn">不再提示</button></div>';
+  help.innerHTML = '<button type="button" class="bc-btn" aria-label="切集帮助">?</button><div>开启接管后，&lt; 和 &gt; 分别切换上一集和下一集，首尾不循环。<br><button type="button" class="bc-btn">前往设置 →</button><button type="button" class="bc-btn">不再提示</button></div>';
   const [toggle, open, close] = help.querySelectorAll("button");
   const report = error => window.BiliComponents.Toast.show({ content: error.message });
   function show(value) {
@@ -68,7 +61,7 @@ export function mountNavigation(ctx) {
   let group;
   const current = () => episode(store("useUgcStore"), store("usePlayerStore"));
   function click(event) {
-    const arrow = event.target.closest?.(".app-changep--icon");
+    const arrow = event.target.closest?.(".app_player--header-left .app-changep .app-changep--icon:is(.change-left,.change-right)");
     if (!arrow || !config.get("episodes")) return;
     const state = current();
     if (!state) return;
@@ -91,8 +84,7 @@ export function mountNavigation(ctx) {
     if (!group) return;
     const state = current();
     if (state && config.get("episodes")) {
-      help.remove();
-      group.removeAttribute("data-bc-help");
+
       const step = !state.prev ? "first" : !state.next ? "last" : "both";
       if (group.dataset.bcStep !== step) group.dataset.bcStep = step;
       for (const arrow of group.querySelectorAll(".app-changep--icon")) {
@@ -100,22 +92,24 @@ export function mountNavigation(ctx) {
         const label = arrow.classList.contains("change-left") ? "上一集" : "下一集";
         if (arrow.title !== label) arrow.title = label;
       }
-    } else {
-      if (titles.size) clear();
-      if (state && config.get("hint")) {
-        if (group.dataset.bcHelp !== "") group.dataset.bcHelp = "";
-        if (group.nextElementSibling !== help) group.after(help);
-      } else clear();
+    } else if (titles.size || group.hasAttribute("data-bc-step")) clear();
+    if (state && config.get("hint")) {
+      if (group.dataset.bcHelp !== "") group.dataset.bcHelp = "";
+      if (group.nextElementSibling !== help) group.after(help);
+    } else if (help.isConnected) {
+      show(false);
+      group.removeAttribute("data-bc-help");
+      help.remove();
     }
   }
   function refresh() {
     style.textContent = (config.get("hideArrows") ? `
       .app_sidebar--pages-back.deactive {visibility:hidden!important;pointer-events:none!important}
-      .app-changep:not([data-bc-step]) .app-changep-disabled {display:none!important}
+      .app_player--header-left .app-changep:not([data-bc-step]) .app-changep--icon.app-changep-disabled {display:none!important}
     ` : "") + `
-      .app-changep:is([data-bc-help],[data-bc-step]) {visibility:visible!important;opacity:1!important;min-width:22px;z-index:30}
-      .app-changep[data-bc-step] .app-changep--icon {opacity:1!important;pointer-events:auto!important;cursor:pointer}
-      .app-changep[data-bc-step=first] .change-left,.app-changep[data-bc-step=last] .change-right {opacity:.32!important;cursor:default}
+      .app_player--header-left .app-changep[data-bc-step] {display:flex!important;pointer-events:auto!important;visibility:visible!important;opacity:1!important;min-width:22px;z-index:30}
+      .app_player--header-left .app-changep[data-bc-step] .app-changep--icon {display:inline-flex!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;cursor:pointer}
+      .app_player--header-left .app-changep[data-bc-step=first] .change-left,.app_player--header-left .app-changep[data-bc-step=last] .change-right {opacity:.32!important;cursor:default}
       .bc-episode-help {display:inline-flex;align-self:center;flex:none;margin-left:7px;align-items:center;z-index:31;-webkit-app-region:no-drag;line-height:20px}
       .bc-episode-help button {border:0;cursor:pointer;border-radius:10px;background:#ff669920;color:var(--brand_pink,#ff6699);margin:5px 4px 0 0;padding:3px 9px}
       .bc-episode-help>button {font:600 12px/22px sans-serif;padding:0;width:22px;min-height:22px;border-radius:7px;margin:0;color:var(--text2);background:var(--graph_bg_regular,#8882);-webkit-app-region:no-drag}

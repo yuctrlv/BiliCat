@@ -34,7 +34,10 @@ import { setBrand, catTV } from "../assets/icons.js";
 
 import { watchCommentRoots, applyClientStyles } from "../utils/commentRoots.js";
 
+import { readSeries } from "../utils/series.js";
+
 const Components = {
+  readSeries,
   watchCommentRoots, applyClientStyles,
   IconTools: Object.freeze({ ...images, setBrand, catTV }),
   Switch, SettingCard, SettingRow, Badge, Menu,

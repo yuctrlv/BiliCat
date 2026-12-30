@@ -1,5 +1,8 @@
 export function store(name) {
-  const provides = window.app?.__vue_app__?._context?.provides;
+  const app = window.app?.__vue_app__;
+  const direct = app?.config?.globalProperties?.$pinia?._s?.get?.(name);
+  if (direct) return direct;
+  const provides = app?._context?.provides;
   for (const key of Object.getOwnPropertySymbols(provides || {})) {
     const value = provides[key]?._s?.get?.(name);
     if (value) return value;

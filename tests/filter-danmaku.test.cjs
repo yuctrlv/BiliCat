@@ -8,7 +8,13 @@ async function setup(t, overrides = {}) {
   const { document, MutationObserver, Event } = parseHTML(
     '<html><head></head><body><div class="bpx-player-dm-setting-left-more"></div><div class="bpx-player-contextmenu"></div></body></html>');
   const native = () => 0;
-  const engine = { config: { fn: { filter: native } }, fresh() {} };
+  const engine = {
+    manager: { visualArray: [] },
+    searchAreaDanmaku(x, y) {
+      return this.manager.visualArray.filter(dm => x >= dm.x && x <= dm.x + dm.width && y >= dm.y && y <= dm.y + dm.height);
+    },
+    config: { fn: { filter: native } }, fresh() {},
+  };
   const window = { biliPlayer: { getManifest: () => ({ bvid: "BV123" }), danmaku: { getDanmakuX: () => engine } } };
   const frames = new Set();
   const globals = {
@@ -227,10 +233,8 @@ test("全半角问号与重复问号合并，保留其他符号、混合标点�
 
 async function hover(node) {
   node.classList.add("bili-danmaku-x-paused");
-  const tip = document.createElement("div");
+  const tip = nativeTip();
   tip.className = "bpx-player-dm-tip bpx-player-showB";
-  tip.innerHTML = '<div class="bpx-player-dm-tip-like-num">46</div><div class="bpx-player-dm-tip-copy"></div>';
-  document.body.append(tip);
   await flush();
   assert.equal(tip.querySelectorAll("button").length, 2);
   return tip;
@@ -334,4 +338,74 @@ test("首条退场后强制折叠接续计数，重扫不重复计数，隐藏�
   assert.equal(wrap.querySelectorAll("[data-bc-muted]").length, 1);
   await ctx.config.set("quickBlock", false);
   assert.equal(wrap.querySelector("[data-bc-count],[data-bc-muted]"), null);
+});
+
+function nativeTip() {
+  const wrap = document.createElement("div");
+  wrap.className = "bpx-player-dialog-wrap";
+  const tip = document.createElement("div");
+  tip.className = "bpx-player-dm-tip bpx-player-showB bpx-player-hide";
+  tip.innerHTML = ["svgm", "svgl", "like", "like-num", "copy", "recall", "back"]
+    .map(name => `<div class="bpx-player-dm-tip-${name}">${name === "like-num" ? "46" : "<svg></svg>"}</div>`).join("");
+  wrap.append(tip);
+  document.body.append(wrap);
+  return tip;
+}
+
+function visual(element, x) {
+  element.classList.add("bili-danmaku-x-show");
+  element.setAttribute("role", "comment");
+  return { element, x, y: 10, width: 100, height: 25, textData: { text: element.textContent }, mouseEnter() {} };
+}
+
+test("暂停时官方跳过 mouseEnter，复用操作条仍可折叠和恢复，原生按钮不受影响", async t => {
+  const { engine, line } = await setup(t, { deduplicate: false });
+  const tip = nativeTip();
+  const first = visual(line("老Biu也玩过"), 10), second = visual(line("老Biu也玩过"), 140);
+  engine.manager.visualArray = [first, second];
+  await flush();
+  assert.equal(tip.querySelector("button"), null);
+  engine.searchAreaDanmaku(20, 20);
+  tip.className = "bpx-player-dm-tip bpx-player-showLT";
+  tip.style.left = "82px";
+  await flush();
+  assert.equal(tip.querySelectorAll(".bc-dm-action").length, 2);
+  const copy = tip.querySelector(".bpx-player-dm-tip-copy");
+  let clicks = 0;
+  copy.onclick = () => clicks++;
+  copy.click();
+  const fold = tip.querySelector("button");
+  fold.click();
+  assert.equal(first.element.dataset.bcCount, "×2");
+  assert.equal(engine.searchAreaDanmaku(150, 20).length, 0);
+  fold.click();
+  assert.equal(first.element.hasAttribute("data-bc-count"), false);
+  assert.equal(engine.searchAreaDanmaku(150, 20)[0], second);
+  assert.equal(clicks, 1);
+  tip.classList.add("bpx-player-hide");
+  await flush();
+  engine.searchAreaDanmaku(150, 20);
+  tip.className = "bpx-player-dm-tip bpx-player-showB";
+  await flush();
+  tip.querySelector(".bc-dm-block").click();
+  await flush();
+  assert.equal(engine.searchAreaDanmaku(150, 20).length, 0);
+  assert.ok(tip.hasAttribute("data-bc-suppressed"));
+});
+
+test("原生坐标搜索排除被合并和屏蔽的对象，保留重叠的可见弹幕，停用后恢复", async t => {
+  const { engine, line, toggle } = await setup(t, { globalWords: ["剧透"], quickBlock: false });
+  const first = visual(line("好看"), 0), duplicate = visual(line("好看"), 120), blocked = visual(line("剧透"), 0);
+  engine.manager.visualArray = [first, duplicate, blocked];
+  await flush();
+  assert.equal(first.element.dataset.bcCount, "×2");
+  assert.equal(engine.searchAreaDanmaku(130, 15).length, 0);
+  assert.deepEqual(engine.searchAreaDanmaku(15, 15), [first]);
+  const rules = [...document.querySelectorAll("style")].flatMap(el => [...el.sheet.cssRules]);
+  const hidden = rules.find(rule => rule.selectorText === "[data-bc-muted]");
+  assert.equal(hidden.style.display, "none");
+  assert.equal(hidden.style["pointer-events"], "none");
+  toggle(false);
+  assert.deepEqual(engine.searchAreaDanmaku(130, 15), [duplicate]);
+  assert.deepEqual(engine.searchAreaDanmaku(15, 15), [first, blocked]);
 });

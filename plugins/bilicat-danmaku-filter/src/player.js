@@ -1,4 +1,4 @@
-import { createHover, hoveredLine } from "./hover.js";
+import { createHover } from "./hover.js";
 import { videoKey, matcher, ruleList, save } from "./rules.js";
 import { createList } from "./list.js";
 
@@ -32,7 +32,7 @@ export function mountPlayer(ctx, panel) {
     menuItem = null;
   }
   function updateRules(id) {
-    hover.clear();
+    if (current !== id) hover.clear();
     if (current !== id || !config.get("quickBlock")) {
       forced.clear();
       allowed.clear();
@@ -98,9 +98,9 @@ export function mountPlayer(ctx, panel) {
     manual?.children.set(node, entry.child);
     counts.set(first, hit);
   }
-  function resolveHover() {
+  function resolveHover(node) {
     if (!current || ctx.signal.aborted || !config.get("quickBlock") || videoKey(player()) !== current) return;
-    const node = hoveredLine(engine);
+    if (!active(node)) return;
     const entry = seen.get(node);
     if (!entry?.key || entry.text !== content(node) || node.hasAttribute("data-bc-muted")) return;
     return { node, ...entry, folded: forced.has(entry.key) || node.hasAttribute("data-bc-count") };
@@ -138,6 +138,7 @@ export function mountPlayer(ctx, panel) {
     const id = videoKey(player());
     let next;
     try { next = player()?.danmaku?.getDanmakuX?.(); } catch { /* 内核正在重建 */ }
+    hover.bind(next);
     const fn = next?.config?.fn;
     const rebind = next !== engine || (typeof fn?.filter === "function" ? fn.filter : undefined) !== hooked;
     const changed = force || current !== id || rebind;
@@ -209,6 +210,7 @@ export function mountPlayer(ctx, panel) {
       return !el.hasAttribute("data-bc-muted") && x >= box.left && x < box.right && y >= box.top && y < box.bottom
         && getComputedStyle(el).visibility !== "hidden";
     });
+    if (node?.hasAttribute("data-bc-muted")) return;
     const text = node?.textContent.trim();
     if (!text) return;
     const item = document.createElement("button");
@@ -276,6 +278,7 @@ export function mountPlayer(ctx, panel) {
     list?.remove();
     list = null;
     observer.disconnect();
+    hover.bind(undefined);
     hover.clear();
     forced.clear();
     allowed.clear();

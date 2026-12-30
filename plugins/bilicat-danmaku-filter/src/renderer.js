@@ -9,12 +9,15 @@ const options = {
   danmakuList: ["显示弹幕列表", "在视频右栏搜索已加载的弹幕、跳转和屏蔽。"],
 };
 const css = `
-  .bpx-player-dm-tip:has(> .bc-dm-action) { width: 268px; }
+  .bpx-player-dm-tip[data-bc-suppressed] { display: none !important; pointer-events: none !important; }
+  .bpx-player-dm-tip:has(> .bc-dm-action) {
+    width: 268px; left: clamp(134px, var(--bc-tip-x, 50%), 100% - 134px) !important;
+  }
   .bpx-player-dm-tip:has(> .bc-dm-action) :is(.bpx-player-dm-tip-svgm,.bpx-player-dm-tip-svgl) svg {
     width: 162px; height: 48px; transform-origin: left center; transform: scaleX(1.65432);
   }
   .bpx-player-dm-tip > .bc-dm-action {
-    position: absolute; left: 173px; top: 10px; width: 32px; height: 32px; box-sizing: border-box;
+    position: absolute; z-index: 2; left: 173px; top: 10px; width: 32px; height: 32px; box-sizing: border-box;
     display: flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 4px;
     background: transparent; color: white; cursor: pointer; appearance: none;
   }
@@ -23,7 +26,7 @@ const css = `
   .bpx-player-dm-tip > .bc-dm-action:hover { background: rgba(47,50,56,.898); }
   .bpx-player-dm-tip > .bc-dm-action[aria-pressed=true] { color: var(--brand_pink,#ff6699); }
   .bc-dm-action svg { width: 23px; height: 23px; pointer-events: none; }
-  [data-bc-muted] { visibility: hidden !important; opacity: 0 !important; }
+  [data-bc-muted] { display: none !important; pointer-events: none !important; }
   [data-bc-count]::after { content: attr(data-bc-count); margin-left: .4em; padding: .08em .45em; border-radius: 1em; background: #10121ccc; color: #fff; font-size: .72em; }
   .bpx-player-dm-setting-left:has(.bc-dm) { overflow-y: auto; overscroll-behavior: contain; max-height: min(540px, 75vh); scrollbar-width: thin; }
   .bpx-player-dm-setting-wrap:has(.bc-dm):not(.bpx-player-right-wrap),

@@ -83,10 +83,14 @@ test("猫猫成长分界、夜间时段、整点及独立成就开关", async ()
   assert.deepEqual([0,2,10,30,100].map(h => title(h * hour)), ["小奶猫","沙发干饭猫","熬夜刷番大橘","资深吸猫师","哔哩猫守护神"]);
   assert.deepEqual([[23,29],[23,30],[4,59],[5,0]].map(([h,m]) => late(new Date(2026,11,29,h,m))), [false,true,true,false]);
   const config = { get: key => key !== "stretch" };
-  for (const h of [1,10,50,100]) {
+  for (const h of [2,10,30,100]) {
     const next = { total: h * hour };
-    assert.ok(reward({ total: next.total - 1 }, next, config));
+    const notice = reward({ total: next.total - 1 }, next, config);
+    assert.ok(notice?.heading?.includes(title(next.total)));
     assert.ok(!reward(next, next, config));
+  }
+  for (const h of [1,50]) {
+    assert.ok(!reward({ total: h * hour - 1 }, { total: h * hour }, config));
   }
   const before = { streak: hour - 1 }, after = { streak: hour };
   assert.ok(!reward(before, after, config));
@@ -175,4 +179,83 @@ test("Worker 名单不公开异常 KV 数据，重复游标不缓存残缺名单
   assert.deepEqual(await (await get()).json(), { 42: "小奶猫" });
   assert.equal((await get()).status, 503);
   assert.equal(writes, 1);
+});
+
+async function companionPage(t, reduced = false) {
+  const { parseHTML } = require("linkedom");
+  const { AssetsManager } = await import("../packages/core/src/renderer/utils/assets.js");
+  const { document } = parseHTML("<html><body></body></html>");
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  global.document = document;
+  global.window = { BiliComponents: {}, matchMedia: () => ({ matches: reduced }) };
+  global.Vue = { ref: value => ({ value }), h: (type, props, children) => ({ type, props, children }) };
+  const cleanup = [];
+  function dispose() {
+    while (cleanup.length) cleanup.pop()();
+  }
+  t.after(() => {
+    dispose();
+    delete global.document;
+    delete global.window;
+    delete global.Vue;
+  });
+  return {
+    document, dispose,
+    ctx: {
+      assets: new AssetsManager("bilicat-fun"),
+      config: { get: () => false, onChange: () => () => {} },
+      onDispose: fn => cleanup.push(fn),
+    },
+  };
+}
+
+test("关闭统计时也能预览猫娘，重复点击重置倒计时，关闭和离开设置页清理气泡", async t => {
+  const { ctx, document, dispose } = await companionPage(t);
+  const { onSettingsPageLoaded } = await import("../plugins/bilicat-fun/src/renderer.js");
+  let items;
+  onSettingsPageLoaded({
+    bind: (_, key, component, props) => ({ key, props }),
+    createSettingsItem: item => { items = item.children; },
+  }, ctx);
+  const preview = items.find(item => item.type === "button" && item.children === "预览气泡").props.onClick;
+  preview();
+  const manifest = require("../plugins/bilicat-fun/manifest.json");
+  const avatar = new URL(document.querySelector("img").src);
+  assert.equal(avatar.href, "bililoader://plugin/" + manifest.id + "/avatar.jpg");
+  const file = require("node:path").join(__dirname, "../plugins/bilicat-fun", manifest.assets, avatar.pathname.split("/").pop());
+  assert.equal(require("node:fs").readFileSync(file).readUInt16BE(), 0xffd8);
+  assert.match(document.querySelector("strong").textContent, /沙发干饭猫/);
+  t.mock.timers.tick(5000);
+  preview();
+  t.mock.timers.tick(1000);
+  assert.equal(document.querySelectorAll('[role="status"]').length, 1);
+  document.querySelector("button").click();
+  t.mock.timers.tick(200);
+  assert.equal(document.body.childElementCount, 0);
+  preview();
+  t.mock.timers.tick(5500);
+  t.mock.timers.tick(200);
+  assert.equal(document.body.childElementCount, 0);
+  preview();
+  dispose();
+  assert.equal(document.body.childElementCount, 0);
+});
+
+test("升级与休息同时触发时合并提醒，减少动态效果时立即关闭，后台不弹出", async t => {
+  const { ctx, document } = await companionPage(t, true);
+  const { mountCompanion } = await import("../plugins/bilicat-fun/src/companion.js");
+  let change;
+  ctx.config.get = key => key === "clock" ? { total: 2 * hour - 1, streak: hour - 1 } : key !== "night";
+  ctx.config.onChange = fn => { change = fn; return () => {}; };
+  document.hasFocus = () => true;
+  mountCompanion(ctx);
+  change("clock", { total: 2 * hour, streak: hour });
+  const notice = document.querySelector('[role="status"]');
+  assert.match(notice.textContent, /沙发干饭猫/);
+  assert.match(notice.textContent, /喝口水/);
+  document.querySelector("button").click();
+  assert.equal(document.body.childElementCount, 0);
+  document.hasFocus = () => false;
+  change("clock", { total: 10 * hour, streak: 0 });
+  assert.equal(document.body.childElementCount, 0);
 });

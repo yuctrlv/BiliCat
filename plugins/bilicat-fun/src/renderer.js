@@ -1,5 +1,6 @@
 import { mountAccount } from "./account.js";
-import { mountCompanion, summary, stages, growth } from "./companion.js";
+import { mountCompanion, summary, stages, growth, milestoneNotice } from "./companion.js";
+import { showBubble } from "./bubble.js";
 import { mountNavigation, settingsReady } from "./navigation.js";
 import { mountBadges, mountRegistration, snapshotURL } from "./badges.js";
 
@@ -64,7 +65,7 @@ export function onPageLoaded(url, ctx) {
   else mountAccount(ctx);
 }
 
-export function onSettingsPageLoaded(view, { config, ipc, onDispose }) {
+export function onSettingsPageLoaded(view, { config, ipc, assets, onDispose }) {
   const { Checkbox, Toast } = window.BiliComponents;
   function field(key, label, placeholder) {
     return Vue.h("label", { class: "bc-row" }, [label, Vue.h("input", {
@@ -89,6 +90,8 @@ export function onSettingsPageLoaded(view, { config, ipc, onDispose }) {
   }
   const option = (key, label, description) => view.bind(config, key, Checkbox, { label, description });
   const clock = Vue.ref(config.get("clock"));
+  let removePreview;
+  onDispose(() => removePreview?.());
   onDispose(config.onChange((key, value) => { if (key === "clock") clock.value = value; }));
   view.createSettingsItem({
     id: "bilicat-fun", name: "趣味与陪伴",
@@ -122,10 +125,14 @@ export function onSettingsPageLoaded(view, { config, ipc, onDispose }) {
           ]))),
         ]);
       }),
-      option("track", "本地陪伴时长统计与成长称号"),
-      option("night", "深夜护肝提示"),
-      option("stretch", "连续使用一小时提醒喝水、伸懒腰"),
-      option("milestones", "陪伴里程碑气泡"),
+      option("track", "本地陪伴时长统计与成长称号", "主窗口或播放窗口在前台时计时，休息和里程碑提醒需要开启统计"),
+      option("night", "深夜护肝提示", "23:30 至次日 05:00 在前台播放视频时提醒，同一窗口每晚一次"),
+      option("stretch", "喝水和伸懒腰提醒", "每段连续前台使用满 1 小时提醒一次，切到后台后重新计时"),
+      option("milestones", "陪伴里程碑气泡", "累计陪伴达到 " + stages.slice(1).map(([h]) => h).join(" / ") + " 小时，升级称号时弹出"),
+      Vue.h("button", {
+        type: "button", class: "bc-btn",
+        onClick() { removePreview = showBubble(assets, milestoneNotice(stages[1])); },
+      }, "预览气泡"),
       view.bind(config, "paws", Checkbox, { label: "点赞 / 三连猫爪特效", description: "遵循系统减少动态效果偏好" }),
       ...(SHOW_RECOGNITION_SERVER_UI ? [
         view.bind(config, "badges", Checkbox, { label: "评论区猫猫认亲", description: "称号来自本机或公开名单，不代表身份认证。" }),

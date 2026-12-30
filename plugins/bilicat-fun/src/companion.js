@@ -1,3 +1,5 @@
+import { showBubble } from "./bubble.js";
+
 export const stages = [
   [0, "小奶猫"], [2, "沙发干饭猫"], [10, "熬夜刷番大橘"], [30, "资深吸猫师"], [100, "哔哩猫守护神"],
 ];
@@ -28,13 +30,20 @@ export function summary(clock = {}, now = new Date()) {
   return title(total) + " · 今日 " + minutes + " 分钟 · 累计 " + (total / 3600000).toFixed(2) + " 小时";
 }
 
+export function milestoneNotice([hours, name]) {
+  return { heading: "解锁称号「" + name + "」", message: "一起度过了 " + hours + " 小时，谢谢你陪我看世界喵～" };
+}
+
 export function reward(prev, next, config) {
   if (!prev || !next || !config.get("track")) return;
-  const milestone = [1, 10, 50, 100].find(h => duration(prev.total) < h * 3600000 && duration(next.total) >= h * 3600000);
-  const messages = [];
-  if (milestone && config.get("milestones")) messages.push("一起度过了 " + milestone + " 小时，纪念一下喵！");
-  if (config.get("stretch") && duration(prev.streak) < 3600000 && duration(next.streak) >= 3600000) messages.push("喝口水伸个懒腰吧～");
-  return messages.join(" ");
+  const stage = stages.findLast(([h]) => duration(prev.total) < h * 3600000 && duration(next.total) >= h * 3600000);
+  const notice = stage && config.get("milestones") ? milestoneNotice(stage) : null;
+  if (config.get("stretch") && duration(prev.streak) < 3600000 && duration(next.streak) >= 3600000) {
+    const message = "喝口水，和我一起伸个懒腰吧～";
+    if (!notice) return { heading: "陪你一小时啦，歇一歇吧", message };
+    notice.message += " " + message;
+  }
+  return notice;
 }
 
 export function late(date) {
@@ -45,19 +54,10 @@ export function late(date) {
 export function mountCompanion(ctx) {
   const { config } = ctx;
   let clock = config.get("clock") || { total: 0, streak: 0 };
-  let logo, original, reminded, timeout;
+  let logo, original, reminded, removeBubble;
   const sleep = document.createElement("small");
   sleep.textContent = "Zzz";
   sleep.style.cssText = "margin-left:5px;color:var(--brand_pink);pointer-events:none";
-  const bubble = document.createElement("div");
-  bubble.style.cssText = "position:fixed;top:48px;left:20px;z-index:99999;pointer-events:none;background:var(--bg1,#fff);color:var(--text1,#333);box-shadow:0 4px 18px #0002;border-radius:16px;padding:8px 16px;font-size:13px";
-  function show(text) {
-    if (!document.hasFocus?.()) return;
-    bubble.textContent = "🐱 " + text;
-    document.body.append(bubble);
-    clearTimeout(timeout);
-    timeout = setTimeout(() => bubble.remove(), 5500);
-  }
   function refresh() {
     const node = document.querySelector(".bc-header-brand, .app_player--header-home");
     if (node !== logo) {
@@ -77,25 +77,24 @@ export function mountCompanion(ctx) {
     const key = new Date(now.getTime() - 5 * 3600000).toDateString();
     if (reminded !== key && document.hasFocus?.()) {
       reminded = key;
-      show("夜深啦，看完这集就休息吧～");
+      removeBubble = showBubble(ctx.assets, { heading: "夜深啦，早点休息喵", message: "看完这集就收工吧，明天我还在这里等你～" });
     }
   }
   ctx.onDispose(config.onChange((key, value) => {
     if (key === "clock") {
-      const text = reward(clock, value, config);
-      if (text) show(text);
+      const notice = reward(clock, value, config);
+      if (notice && document.hasFocus?.()) removeBubble = showBubble(ctx.assets, notice);
       clock = value;
     }
-    if (!value || key === "clock" && !value.total) bubble.remove();
+    if (!value || key === "clock" && !value.total) removeBubble?.();
     refresh();
   }));
   const timer = setInterval(refresh, 5000);
   refresh();
   ctx.onDispose(() => {
     clearInterval(timer);
-    clearTimeout(timeout);
+    removeBubble?.();
     if (logo) logo.title = original;
     sleep.remove();
-    bubble.remove();
   });
 }

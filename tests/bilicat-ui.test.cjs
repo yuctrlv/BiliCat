@@ -632,6 +632,16 @@ test("猫猫品牌兼容旧自定义配置并固定默认猫耳电视，首页�
   assert.equal(brand.vnode, null);
 });
 
+test("没有关联窗口时搜索监听回退到文档，停用后释放", async t => {
+  const { getEventListeners } = require("node:events");
+  const { ctx, dispose } = clientFixture(t);
+  const { mountLayout } = await import("../plugins/bilicat-icon-studio/src/layout.js");
+  mountLayout(ctx);
+  assert.equal(getEventListeners(document, "mousedown").length, 1);
+  dispose();
+  assert.equal(getEventListeners(document, "mousedown").length, 0);
+});
+
 test("居中搜索预留窗口按钮，窄屏隐藏快捷组，宽幅和原版移除快捷组", async t => {
   const studio = await import("../plugins/bilicat-icon-studio/src/renderer.js");
   const { ctx, root, bar, right, routes, divider, change, dispose } = clientFixture(t);

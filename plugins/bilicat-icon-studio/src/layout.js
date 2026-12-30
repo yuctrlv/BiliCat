@@ -292,10 +292,11 @@ export function mountLayout(ctx) {
     }
   }
   const events = { pointerdown: pointer, mousedown: pointer, click: pointer, keydown, pointerup: release, mouseup: release, pointercancel: release, focusin: focus, focusout: focus };
-  const frame = document.defaultView;
-  for (const [type, fn] of Object.entries(events)) frame.addEventListener(type, fn, true);
+  const frame = document.defaultView ?? document;
+  const capture = { capture: true };
+  for (const [type, fn] of Object.entries(events)) frame.addEventListener(type, fn, capture);
   ctx.onDispose(() => {
-    for (const [type, fn] of Object.entries(events)) frame.removeEventListener(type, fn, true);
+    for (const [type, fn] of Object.entries(events)) frame.removeEventListener(type, fn, capture);
     dismissed?.removeAttribute("data-bc-dismissed");
   });
   const hideFloating = document.createElement("style");

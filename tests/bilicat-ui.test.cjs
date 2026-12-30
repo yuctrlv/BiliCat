@@ -942,7 +942,7 @@ test("关闭后迟到的自定义壁纸不会重新挂载，重新启用后加�
 
 test("高频分组优先，工具、第三方、框架和诊断依次排在后面", () => {
   const view = new PluginConfigView({}, new AbortController().signal);
-  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-shortcuts",
+  const ids = ["bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-series-progress", "bilicat-shortcuts",
     "bilicat-icon-studio", "bc-wallpaper", "bc-home-header", "bc-branding", "bl-sidebar-item",
     "bilicat-fun", "bl-general-item", "download-enhance", "third", "bililoader", "bililoader-about"];
   for (const id of ids.toReversed()) {

@@ -12,7 +12,7 @@ const CATALOG_MIN_WIDTH = 860;
 
 // 同一优先级保留插件声明的 order 和注册顺序。
 const groups = [
-  "bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-shortcuts",
+  "bl-home-item", "bl-live-item", "bilicat-danmaku-filter", "bl-video-item", "bilicat-series-progress", "bilicat-shortcuts",
   "bilicat-icon-studio", "bc-wallpaper", "bc-home-header", "bc-branding", "bl-sidebar-item",
   "bilicat-fun", "bl-general-item",
 ];

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 1,
+  "id": "bilicat-series-progress",
+  "name": "分 P / 合集进度助手",
+  "description": "独立记录每集进度、定位书签与已看标记。",
+  "version": "1.0.0",
+  "author": "BiliCat",
+  "defaults": "./defaults.json",
+  "injects": { "renderer": "./src/renderer.js" }
+}

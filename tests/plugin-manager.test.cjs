@@ -69,7 +69,7 @@ test("内置插件通过运行时清单校验，未知字段和错误类型定�
   const plugins = path.resolve(__dirname, "../plugins");
   const entries = fs.readdirSync(plugins, { withFileTypes: true }).filter(entry => entry.isDirectory());
   assert.deepEqual(entries.map(entry => entry.name).sort(), [
-    "account-switcher", "bilicat-danmaku-filter", "bilicat-fun", "bilicat-icon-studio", "bilicat-shortcuts",
+    "account-switcher", "bilicat-danmaku-filter", "bilicat-fun", "bilicat-icon-studio", "bilicat-series-progress", "bilicat-shortcuts",
     "bililoader-extension", "download-enhance", "image-viewer-enhance",
   ]);
   for (const entry of entries) {

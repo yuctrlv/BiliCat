@@ -34,6 +34,7 @@ BiliLoader/
 │   ├── bilicat-danmaku-filter/
 │   ├── bilicat-fun/
 │   ├── bilicat-icon-studio/
+│   ├── bilicat-series-progress/
 │   ├── bilicat-shortcuts/
 │   ├── bililoader-extension/
 │   ├── download-enhance/

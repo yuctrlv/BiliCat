@@ -797,11 +797,12 @@ test("三套侧栏底部图标的可见轮廓居中、大小相近且同套描�
     <li class="settings-item" title="投稿"><svg></svg></li>
     <li class="settings-item message"><svg></svg></li>
     <li class="settings-item" title="设置"><svg></svg></li></ul>`,
-    { "sidebar-shortcut": true, "sidebar-quick-links": keys.slice(2, 5) });
+    structuredClone(require("../plugins/bilicat-icon-studio/defaults.json")));
   const { mountSidebar } = await import("../plugins/bilicat-icon-studio/src/sidebar.js");
   mountSidebar(ctx, () => {});
   for (const pack of ["bilicat", "duotone", "minimal"]) {
-    await ctx.config.set("sidebar-icon-pack", pack);
+    if (pack !== "bilicat") await ctx.config.set("sidebar-icon-pack", pack);
+    assert.equal(ctx.config.get("sidebar-icon-pack"), pack);
     const icons = [...document.querySelectorAll(".bc-custom-icon-slot > svg")];
     assert.equal(icons.length, keys.length);
     const stroke = Number(icons[0].getAttribute("stroke-width"));

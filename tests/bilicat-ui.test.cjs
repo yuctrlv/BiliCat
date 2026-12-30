@@ -444,7 +444,7 @@ function clientFixture(t) {
       addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events),
       dispatchEvent: events.dispatchEvent.bind(events),
-      tag, children: [], dataset: {}, classList: new Set(), attrs: {},
+      tag, children: [], dataset: {}, classList: Object.assign(new Set(), { contains: Set.prototype.has }), attrs: {},
       style: {
         props, setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k),
         getPropertyValue: k => props.get(k) ?? "", getPropertyPriority: () => "",
@@ -766,6 +766,9 @@ test("侧栏四入口按固定顺序跳转、高亮，支持单独换图、取�
   const { ctx, sidebar, settings, change, routes, dispose } = clientFixture(t);
   studio.onReady(ctx);
   const keys = ["watch-later", "favorite", "history", "download"];
+  assert.deepEqual(sidebar.children.slice(0, -1).map(item => item.title), ["稍后再看", "我的收藏", "历史记录", "BiliCat"]);
+  change("sidebar-quick-links", []);
+  assert.deepEqual(sidebar.children.slice(0, -1).map(item => item.title), ["BiliCat"]);
   change("sidebar-quick-links", [...keys].reverse());
   assert.deepEqual(sidebar.children.slice(0, 5).map(item => item.title), ["稍后再看", "我的收藏", "历史记录", "离线缓存", "BiliCat"]);
   const icon = sidebar.children[0].children[0].innerHTML;

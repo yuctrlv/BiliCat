@@ -12,7 +12,7 @@
   "bg-blur": "soft",
   "sidebar-shortcut": true,
   "sidebar-page-actions": true,
-  "sidebar-icon-pack": "default",
+  "sidebar-icon-pack": "bilicat",
   "custom-sidebar-icons": {},
   "brand-logo-preset": "default",
   "brand-logo-custom": "",
@@ -25,5 +25,5 @@
   "replace-header-logo": true,
   "header-search-style": "centered",
   "home-layout": "default",
-  "sidebar-quick-links": []
+  "sidebar-quick-links": ["watch-later", "favorite", "history"]
 }
